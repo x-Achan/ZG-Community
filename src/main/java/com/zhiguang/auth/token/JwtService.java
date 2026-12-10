@@ -40,7 +40,7 @@ public class JwtService {
         return new TokenPair(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt,refreshTokenId);
     }
 
-    /** 解码JWT */
+    /** 解码 JWT */
     public Jwt decode(String token) {
         return jwtDecoder.decode(token);
     }

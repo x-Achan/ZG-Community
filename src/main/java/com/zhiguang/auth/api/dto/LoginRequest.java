@@ -2,7 +2,7 @@ package com.zhiguang.auth.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import com.zhiguang.auth.model.IdentifierType;
+import com.zhiguang.auth.verification.IdentifierType;
 
 /**
  * 登录请求。

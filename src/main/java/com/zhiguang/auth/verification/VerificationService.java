@@ -1,34 +1,28 @@
 package com.zhiguang.auth.verification;
 
 import com.zhiguang.auth.config.AuthProperties;
-import com.zhiguang.auth.model.VerificationScene;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
-import java.time.format.DateTimeFormatter;
 
 @Service
 @RequiredArgsConstructor
 public class VerificationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private final RedisVerificationCodeStore codeStore;
     private final CodeSender codeSender;
     private final AuthProperties properties;
 
     public SendCodeResult sendCode(VerificationScene scene, String identifier){
-        if (scene == null || !StringUtils.hasText(identifier)) {
-            throw new RuntimeException("请提供正确的验证码发送参数");
-        }
         AuthProperties.Verification cfg = properties.getVerification();
         String code = generateNumericCode(cfg.getCodeLength());
         // Redis存储：验证码、时间间隔限制、每日发送上限
-        codeStore.saveCode(scene.name(), identifier, code);
         codeStore.enforceSendInterval(scene, identifier);
         codeStore.enforceDailyLimit(scene, identifier);
+        codeStore.saveCode(scene.name(), identifier, code);
         codeSender.sendCode(scene, identifier, code, (int) cfg.getTtl().toMinutes());
         return new SendCodeResult(identifier, scene, (int) cfg.getTtl().toSeconds());
     }

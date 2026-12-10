@@ -26,13 +26,19 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public AuthResponse register(@Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest){
-        return authService.register(request,httpRequest);
+    public AuthResponse register(@Valid @RequestBody RegisterRequest request){
+        return authService.register(request);
     }
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request){
         return authService.login(request);
+    }
+
+    @PostMapping("/password/reset")
+    public ResponseEntity<Void> reset(@Valid @RequestBody PasswordResetRequest request){
+        authService.resetPassword(request);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/token/refresh")
@@ -43,12 +49,6 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request){
         authService.logout(request);
-        return ResponseEntity.noContent().build();
-    }
-
-    @PostMapping("/password/reset")
-    public ResponseEntity<Void> reset(@Valid @RequestBody PasswordResetRequest request){
-        authService.resetPassword(request);
         return ResponseEntity.noContent().build();
     }
 

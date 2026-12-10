@@ -1,6 +1,5 @@
 package com.zhiguang.auth.verification;
 
-import com.zhiguang.auth.model.VerificationScene;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 

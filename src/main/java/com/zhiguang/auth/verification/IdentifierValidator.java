@@ -1,4 +1,4 @@
-package com.zhiguang.auth.util;
+package com.zhiguang.auth.verification;
 
 import java.util.regex.Pattern;
 

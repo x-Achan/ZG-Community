@@ -1,6 +1,6 @@
 package com.zhiguang.auth.api.dto;
 
-import com.zhiguang.auth.model.IdentifierType;
+import com.zhiguang.auth.verification.IdentifierType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 

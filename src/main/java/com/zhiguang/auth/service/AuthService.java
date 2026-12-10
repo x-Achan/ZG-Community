@@ -2,18 +2,16 @@ package com.zhiguang.auth.service;
 
 import com.zhiguang.auth.api.dto.*;
 import com.zhiguang.auth.config.AuthProperties;
-import com.zhiguang.auth.model.IdentifierType;
-import com.zhiguang.auth.model.VerificationCodeStatus;
-import com.zhiguang.auth.model.VerificationScene;
+import com.zhiguang.auth.verification.IdentifierType;
+import com.zhiguang.auth.verification.VerificationCodeStatus;
+import com.zhiguang.auth.verification.VerificationScene;
 import com.zhiguang.auth.token.JwtService;
 import com.zhiguang.auth.token.RedisRefreshTokenStore;
 import com.zhiguang.auth.token.TokenPair;
-import com.zhiguang.auth.util.IdentifierValidator;
+import com.zhiguang.auth.verification.IdentifierValidator;
 import com.zhiguang.auth.verification.*;
 import com.zhiguang.user.domain.User;
-import com.zhiguang.user.mapper.UserMapper;
 import com.zhiguang.user.service.UserService;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -51,45 +49,36 @@ public class AuthService {
     private final AuthProperties properties;
     private final VerificationService verificationService;
 
-     private final UserMapper userMapper;
-
     // 发送验证码
     public SendCodeResponse sendCode(SendCodeRequest request) {
+        if (request.scene() == null || !StringUtils.hasText(request.identifier())) throw new RuntimeException("请提供正确的验证码发送参数");
         validateIdentifier(request.identifierType(), request.identifier());
-        String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
-        // 判断是否存在，不同场景对于用户是否存在要求不同
-        boolean isExist = identifierExists(request.identifierType(), identifier);
-
-        if (request.scene() == VerificationScene.LOGIN && !isExist) {
-            throw new RuntimeException("用户不存在");
-        }
-        if (request.scene() == VerificationScene.RESET_PASSWORD && !isExist) {
+        String normalized = normalizeIdentifier(request.identifierType(), request.identifier());
+        boolean isExist = identifierExists(request.identifierType(), normalized);
+        // 登录/充值密码时，用户是否存在
+        if (request.scene() == VerificationScene.LOGIN
+                || request.scene() == VerificationScene.RESET_PASSWORD
+                && !isExist) {
             throw new RuntimeException("用户不存在");
         }
         if (request.scene() == VerificationScene.REGISTER && isExist) {
             throw new RuntimeException("用户已存在");
         }
         // 发送验证码服务逻辑
-        SendCodeResult sendCodeResult = verificationService.sendCode(request.scene(), request.identifier());
-        return new SendCodeResponse(sendCodeResult.identifier(), sendCodeResult.scene(), sendCodeResult.expireSeconds());
+        SendCodeResult result = verificationService.sendCode(request.scene(), normalized);
+        return new SendCodeResponse(result.identifier(), result.scene(), result.expireSeconds());
     }
 
     // 注册
-    public AuthResponse register(RegisterRequest request, HttpServletRequest httpRequest) {
-        if (!request.agreeTerms()) {
-            throw new RuntimeException("没有同意服务条款");
-        }
+    public AuthResponse register(RegisterRequest request) {
+        if (!request.agreeTerms()) throw new RuntimeException("没有同意服务条款");
         validateIdentifier(request.identifierType(), request.identifier());
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
-        boolean isExist = identifierExists(request.identifierType(), identifier);
-        if (isExist) {
-            throw new RuntimeException("用户已经注册过了");
-        }
+        if (identifierExists(request.identifierType(), identifier)) throw new RuntimeException("用户已经注册过了");
         // 验证验证码是否正确
         VerificationCheckResult result = verificationService.verify(VerificationScene.REGISTER, identifier, request.code());
         // 检测验证码结果，确保验证码验证成功才继续往下走
         ensureVerificationSuccess(result);
-
         // 创建一个新的用户
         User user = User.builder()
                 .phone(request.identifierType() == IdentifierType.PHONE ? identifier : null)
@@ -102,26 +91,23 @@ public class AuthService {
         // 如果输入密码，添加到user属性中
         if (StringUtils.hasText(request.password())) {
             // 密码格式验证
-            //validatePassword(request.password());
+            validatePassword(request.password());
             // 对密码进行hash编码，然后存入user属性中
             user.setPasswordHash(passwordEncoder.encode(request.password().trim()));
         }
-
         // insert user,添加到数据库后，user才会有userId
         User userStored = userService.createUser(user);
-
         // 注册即登录，生成tokenPair,将refreshtoken存入redis中
         TokenPair tokenPair = jwtService.issueTokenPair(userStored);
         Duration ttl = Duration.between(Instant.now(), tokenPair.refreshTokenExpiresAt());
-        if (ttl.isNegative()) {
-            ttl = Duration.ZERO;
-        }
+        if (ttl.isNegative()) ttl = Duration.ZERO;
         refreshTokenStore.storeToken(userStored.getId(), tokenPair.refreshTokenId(), ttl);
         return new AuthResponse(mapUser(userStored), mapToken(tokenPair));
     }
 
     // 登录
     public AuthResponse login(LoginRequest request) {
+        // 0. 格式校验
         validateIdentifier(request.identifierType(), request.identifier());
         // 1. 标准化账号
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
@@ -132,7 +118,7 @@ public class AuthService {
             throw new RuntimeException("账号不存在");
         }
         User user = userOptional.get();
-        // 4. 判断是密码登录还是验证码登录
+        // 4. 分支认证
         if (StringUtils.hasText(request.password())) {
             if (!StringUtils.hasText(user.getPasswordHash())
                     // 验证密码和hash值是否匹配

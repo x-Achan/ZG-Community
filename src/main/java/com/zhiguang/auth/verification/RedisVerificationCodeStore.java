@@ -1,8 +1,8 @@
 package com.zhiguang.auth.verification;
 
 import com.zhiguang.auth.config.AuthProperties;;
-import com.zhiguang.auth.model.VerificationCodeStatus;
-import com.zhiguang.auth.model.VerificationScene;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -11,7 +11,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Objects;
-
 
 /**
  * 基于 Redis 的验证码存储实现。
@@ -34,14 +33,18 @@ public class RedisVerificationCodeStore {
         this.properties = properties;
     }
 
-    /**保存验证码到 Redis Hash，存储多个字段，用 hash 结构，存储并设置 TTL*/
+    /** 保存验证码到 Redis Hash，存储多个字段，用 hash 结构，存储并设置 TTL */
     public void saveCode(String scene, String identifier, String code) {
         String key = "auth:code:%s:%s".formatted(scene, identifier);
         HashOperations<String, String, String> ops = redisTemplate.opsForHash();
-        ops.put(key, FIELD_CODE, code);
-        ops.put(key, FIELD_MAX_ATTEMPTS, String.valueOf(properties.getVerification().getMaxAttempts()));
-        ops.put(key, FIELD_ATTEMPTS, "0");
-        redisTemplate.expire(key, properties.getVerification().getTtl());
+        try{
+            ops.put(key, FIELD_CODE, code);
+            ops.put(key, FIELD_MAX_ATTEMPTS, String.valueOf(properties.getVerification().getMaxAttempts()));
+            ops.put(key, FIELD_ATTEMPTS, "0");
+            redisTemplate.expire(key, properties.getVerification().getTtl());
+        } catch(DataAccessException ex){
+            throw new RedisSystemException("Failed to save verification code", ex);
+        }
     }
 
     /** 校验验证码是否匹配，更新尝试计数并在成功时删除记录。*/
@@ -68,10 +71,6 @@ public class RedisVerificationCodeStore {
         // 验证码错误，则将尝试测试+1，存入redis
         int updatedAttempts = attempts + 1;
         ops.put(key, FIELD_ATTEMPTS, String.valueOf(updatedAttempts));
-        if (updatedAttempts >= maxAttempts) {
-            redisTemplate.expire(key, Duration.ofMinutes(30));
-            return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS, updatedAttempts, maxAttempts);
-        }
         return new VerificationCheckResult(VerificationCodeStatus.MISMATCH, updatedAttempts, maxAttempts);
     }
 
@@ -82,15 +81,16 @@ public class RedisVerificationCodeStore {
             return;
         }
         String key = "auth:code:last:" + scene.name() + ":" + identifier;
-        String existing = redisTemplate.opsForValue().get(key);
-        if (existing != null) throw new RuntimeException("请60秒后重试");
-        redisTemplate.opsForValue().set(key, "1", interval);
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(key, "1", interval);
+        if (!Boolean.TRUE.equals(acquired)) {
+            throw new RuntimeException("发送太频繁，请稍后重试");
+        }
     }
 
     /**每日发送次数限制：超过上限则抛出限额异常 */
     public void enforceDailyLimit(VerificationScene scene, String identifier) {
         int limit = properties.getVerification().getDailyLimit();
-        if (limit <= 0) {return;}
+        if (limit <= 0) { return; }
         String date = DAY_FORMAT.format(LocalDate.now());
         String key = "auth:code:count:" + scene.name() + ":" + identifier + ":" + date;
         Long count = redisTemplate.opsForValue().increment(key);
