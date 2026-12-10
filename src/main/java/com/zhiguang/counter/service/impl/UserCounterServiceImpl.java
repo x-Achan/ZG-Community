@@ -18,14 +18,9 @@ import java.util.function.LongSupplier;
 @Service
 @RequiredArgsConstructor
 public class UserCounterServiceImpl implements UserCounterService {
-
     private final StringRedisTemplate redis;
-
-    /** 基础 TTL（秒） */
     private final long baseTtlSeconds = 7200;
-    /** TTL 抖动上限（秒）：防雪崩 —— 一大批用户计数同时过期会集中回源 */
     private final long jitterSeconds = 1200;
-
     // 获取关注/粉丝数
     @Override
     public long getCount(long userId, UserCounterType type, LongSupplier truthSupplier) {

@@ -20,7 +20,6 @@ public record FeedCursor(
     public static FeedCursor firstTime() {
         return new FeedCursor("TIME", 0L, Double.MAX_VALUE, Long.MAX_VALUE);
     }
-
     public static FeedCursor firstHot(long version) {
         return new FeedCursor("HOT", version, Double.MAX_VALUE, Long.MAX_VALUE);
     }

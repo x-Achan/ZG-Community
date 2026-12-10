@@ -24,7 +24,6 @@ public record RelationEvent(
         Long relId,
         long ts
 ) {
-
     public static final String TYPE_FOLLOW_CREATED = "FollowCreated";
     public static final String TYPE_FOLLOW_CANCELED = "FollowCanceled";
 

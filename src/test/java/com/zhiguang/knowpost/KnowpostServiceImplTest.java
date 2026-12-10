@@ -6,7 +6,7 @@ import com.zhiguang.feed.cache.FeedCacheService;
 import com.zhiguang.knowpost.id.SnowflakeIdGenerator;
 import com.zhiguang.knowpost.mapper.KnowPostMapper;
 import com.zhiguang.knowpost.service.impl.KnowpostServiceImpl;
-import com.zhiguang.relation.outbox.OutboxMapper;
+import com.zhiguang.relation.mapper.OutboxMapper;
 import com.zhiguang.relation.service.RelationService;
 import com.zhiguang.storage.OssStorageService;
 import org.junit.jupiter.api.Test;
@@ -27,8 +27,10 @@ class KnowpostServiceImplTest {
     @Mock OssStorageService ossStorageService;
     @Mock OutboxMapper outboxMapper;
     @Mock FeedCacheService feedCacheService;
-    @Mock RelationService relationService;
-    @Mock CounterService counterService;
+    @Mock
+    RelationService relationService;
+    @Mock
+    CounterService counterService;
 
     @InjectMocks KnowpostServiceImpl service;
 

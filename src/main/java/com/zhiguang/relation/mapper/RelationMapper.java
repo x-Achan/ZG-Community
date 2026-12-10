@@ -63,19 +63,6 @@ public interface RelationMapper {
     /** 对账用：我的有效粉丝数 */
     long countFollowerActive(@Param("toUserId") long toUserId);
 
-    List<Long> listRelationUserIds(
-            @Param("limit") int limit
-    );
-
-    List<Map<String, Object>> listAllFollowingRows(
-            @Param("fromUserId") long fromUserId
-    );
-
-    List<Map<String, Object>> listAllFollowerRows(
-            @Param("toUserId") long toUserId
-    );
-
-    List<Long> listFollowingIds(@Param("userId") long userId);
 
     List<Long> listFollowerIds(@Param("userId") long userId);
 

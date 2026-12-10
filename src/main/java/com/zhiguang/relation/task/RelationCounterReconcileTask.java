@@ -22,7 +22,6 @@ import java.util.concurrent.TimeUnit;
 public class RelationCounterReconcileTask {
     /**
      * 差值修正：
-     *
      * - Redis 不存在：返回 -1
      * - 当前值等于真实值：返回 0
      * - 当前值比真实值多，且差值小于容忍值：返回 -2
@@ -68,11 +67,8 @@ public class RelationCounterReconcileTask {
     private final RelationMapper relationMapper;
 
     private int sampleSize = 200;
-
     private long tolerance = 1000;
-
     private static final String LOCK_KEY = "lock:relation:counter:reconcile";
-
     @Scheduled(fixedDelayString = "${relation.reconcile.interval-ms:300000}", initialDelayString = "${relation.reconcile.initial-delay-ms:30000}")
     public void reconcile() {
         RLock lock = redisson.getLock(LOCK_KEY);

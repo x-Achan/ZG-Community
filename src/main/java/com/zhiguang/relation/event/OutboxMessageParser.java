@@ -14,54 +14,30 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class OutboxMessageParser {
-
     private final ObjectMapper objectMapper;
 
-    public List<String> extractPayloads(
-            String canalMessage,
-            String expectedAggregateType
-    ) {
+    public List<String> extractPayloads(String canalMessage, String expectedAggregateType) {
         try {
             JsonNode root = objectMapper.readTree(canalMessage);
-
             if (root.path("isDdl").asBoolean(false)
                     || !"outbox".equalsIgnoreCase(root.path("table").asText())
                     || !"INSERT".equalsIgnoreCase(root.path("type").asText())) {
                 return List.of();
             }
-
             JsonNode rows = root.path("data");
-            if (!rows.isArray()) {
-                return List.of();
-            }
-
+            if (!rows.isArray()) return List.of();
             List<String> payloads = new ArrayList<>();
-
             for (JsonNode row : rows) {
-                if (!expectedAggregateType.equals(
-                        row.path("aggregate_type").asText())) {
-                    continue;
-                }
-
+                if (!expectedAggregateType.equals(row.path("aggregate_type").asText())) continue;
                 String payload = row.path("payload").asText();
-                if (!payload.isBlank()) {
-                    payloads.add(payload);
-                }
+                if (!payload.isBlank()) payloads.add(payload);
             }
-
             return payloads;
         } catch (JsonProcessingException exception) {
-            throw new IllegalArgumentException(
-                    "Canal 消息格式错误",
-                    exception
-            );
+            throw new IllegalArgumentException("Canal 消息格式错误", exception);
         }
     }
-
     public List<String> extractRelationPayloads(String message) {
-        return extractPayloads(
-                message,
-                OutboxTopics.AGG_FOLLOWING
-        );
+        return extractPayloads(message, OutboxTopics.AGG_FOLLOWING);
     }
 }

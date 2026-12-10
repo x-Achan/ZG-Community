@@ -27,7 +27,6 @@ public class RelationListCacheService {
     private final StringRedisTemplate redis;
     private final RedissonClient redisson;
     private final RelationMapper relationMapper;
-
     private final int pageSize = 30;
     private final long listTtlSeconds = 7200;
     private static final double INIT_SCORE = Double.POSITIVE_INFINITY;
@@ -79,25 +78,16 @@ public class RelationListCacheService {
         redis.delete(zsetKey);
         redis.opsForZSet().add(zsetKey, RelationKeys.INIT_MEMBER, INIT_SCORE);
         List<Map<String, Object>> rows = queryDatabaseRows(following, userId, pageSize, 0);
-
         appendRows(zsetKey, rows);
-
-        if (rows.size() < pageSize) {
-            addEndMarker(zsetKey);
-        }
+        if (rows.size() < pageSize) addEndMarker(zsetKey);
         refreshTtl(zsetKey);
     }
 
-    /**
-     * 从数据库分页加载，直到满足目标数量。
-     */
+    /** 从数据库分页加载，直到满足目标数量 */
     private void loadUntil(String zsetKey, boolean following, long userId, int requiredCount) {
         int cachedCount = getCachedDataCount(zsetKey);
-
         while (cachedCount < requiredCount && !hasEndMarker(zsetKey)) {
-
             List<Map<String, Object>> rows = queryDatabaseRows(following, userId, pageSize, cachedCount);
-
             if (rows.isEmpty()) {
                 addEndMarker(zsetKey);
                 break;
@@ -183,7 +173,6 @@ public class RelationListCacheService {
 
     private void addEndMarker(String zsetKey) {
         redis.opsForZSet().add(zsetKey, RelationKeys.END_MEMBER, END_SCORE);}
-
 
     private List<Map<String, Object>> queryDatabaseRows(boolean following, long userId, int limit, int offset) {
         if (following) {

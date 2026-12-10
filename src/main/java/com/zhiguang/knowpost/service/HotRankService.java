@@ -51,42 +51,31 @@ public class HotRankService {
     public void rebuild() {
         RLock lock = redisson.getLock(FeedKeys.HOT_REBUILD_LOCK);
         boolean locked = false;
-
         try {
             locked = lock.tryLock();
             if (!locked) return;
-
             // 确保"候选集"存在
             ensureCandidates();
              //  拿"候选集的 ID"（最多 2 万）
             Set<String> members = redis.opsForZSet().reverseRange(FeedKeys.HOT_CANDIDATES, 0, MAX_CANDIDATES - 1L);
-
-            if (members == null) {
-                members = Set.of();
-            }
-
+            if (members == null) {members = Set.of();}
             List<Long> ids = members.stream().map(Long::parseLong).toList();
-
             // 批量拿"帖子分片"
             Map<Long, FeedPostSnapshot> posts = feedCacheService.getPosts(ids);
             // 批量拿"点赞数 / 收藏数"
             Map<Long, Long> likes = counterService.getCounts(ids, CounterType.LIKE);
             Map<Long, Long> favorites = counterService.getCounts(ids, CounterType.FAV);
-
             // 版本 = "当前分钟"
             long version = System.currentTimeMillis() / 60_000L;
             String rankKey = FeedKeys.hotRank(version);
-
             //  删旧榜（如果版本号相同，覆盖）
             redis.delete(rankKey);
-
             // 逐个算"热门分数"
             Set<ZSetOperations.TypedTuple<String>> tuples = new HashSet<>();
             Instant now = Instant.now();
 
             for (Long id : ids) {
                 FeedPostSnapshot post = posts.get(id);
-
                 //  过滤：非"公开 + 已发布" → 跳过
                 if (post == null || !post.published() || !post.publicVisible()) {
                     continue;
@@ -125,15 +114,11 @@ public class HotRankService {
     }
 
     private void ensureCandidates() {
-        if (Boolean.TRUE.equals(redis.hasKey(FeedKeys.HOT_CANDIDATES))) {
-            return;
-        }
+        if (Boolean.TRUE.equals(redis.hasKey(FeedKeys.HOT_CANDIDATES))) return;
         List<Long> ids = knowPostMapper.listPublicHotCandidateIds(
-                        Instant.now().minus(CANDIDATE_DAYS, ChronoUnit.DAYS),
-                        MAX_CANDIDATES);
+                        Instant.now().minus(CANDIDATE_DAYS, ChronoUnit.DAYS), MAX_CANDIDATES);
 
         Map<Long, FeedPostSnapshot> posts = feedCacheService.getPosts(ids);
-
         for (Long id : ids) {
             FeedPostSnapshot post = posts.get(id);
             if (post != null) {

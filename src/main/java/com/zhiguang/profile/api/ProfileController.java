@@ -5,7 +5,6 @@ import com.zhiguang.profile.api.dto.ProfilePatchRequest;
 import com.zhiguang.profile.api.dto.ProfileResponse;
 import com.zhiguang.profile.service.ProfileService;
 import com.zhiguang.storage.OssStorageService;
-import com.zhiguang.storage.config.OssProperties;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;

@@ -12,44 +12,41 @@ import java.util.List;
 
 /**
  * 令牌桶限流（Lua 实现，原子）。
- *
- * <p>桶结构：Hash，两个字段 {@code last}（上次补充时间，秒）、{@code tokens}（当前令牌数）。
- * 读请求时先按经过的时间补充令牌（不超过容量），再尝试扣 1 个。</p>
+ * 桶结构：Hash，两个字段 last：上次补充时间  tokens 当前令牌数
+ * 读请求时先按经过的时间补充令牌（不超过容量），再尝试扣 1 个
  */
 @Component
 @RequiredArgsConstructor
 public class TokenBucketRateLimiter {
-
     /**
-     * <b>★ 时间必须取 Redis 的 TIME，不能由 Java 传进来。</b>
-     *
-     * <p>限流状态是<b>多个应用实例共享</b>的。如果每个实例用自己的系统时钟算"过了多久"，
-     * 时钟快慢不一的服务器会按各自的节奏补充令牌，限流就形同虚设。
-     * 用 Redis 的时间，所有实例共用一个时间基准。</p>
-     *
-     * <p>注：{@code TIME} 是非确定性命令。Redis 5 之前需要在脚本里显式
-     * {@code redis.replicate_commands()}，否则主从复制会因为脚本重放而分叉；
-     * <b>Redis 5+ 默认改成"效果复制"</b>（只复制脚本产生的写命令），所以现在是安全的。</p>
-     *
+     * 时间必须取 Redis 的 TIME，所有实例共用一个时间基准
      * <p>KEYS[1]=桶键　ARGV[1]=容量　ARGV[2]=每秒补充速率<br>
      * 返回 1=取到令牌；0=桶空被拒</p>
      */
     private static final DefaultRedisScript<Long> ACQUIRE = new DefaultRedisScript<>("""
-            local key = KEYS[1]
-            local capacity = tonumber(ARGV[1])
-            local rate = tonumber(ARGV[2])
+            local key = KEYS[1]                     -- 限流键（如: rate_limit:user:123）
+            local capacity = tonumber(ARGV[1])      -- 桶容量（最大令牌数）
+            local rate = tonumber(ARGV[2])          -- 令牌生成速率（个/秒）
 
+            -- 获取 Redis 服务器当前时间（秒级时间戳）
             local now = redis.call('TIME')[1]
+            
+            -- 从 Hash 中读取上次更新时间 和 当前令牌数
             local last = redis.call('HGET', key, 'last')
             local tokens = redis.call('HGET', key, 'tokens')
+            
+            -- 首次访问：初始化
             if not last then
                 last = now
-                tokens = capacity
+                tokens = capacity   -- 初始时桶是满的
             end
 
+            -- 计算距上次更新过了多少秒
             local elapsed = tonumber(now) - tonumber(last)
+            -- 补充令牌：经过的时间 × 速率，但不超过容量
             tokens = math.min(capacity, tonumber(tokens) + elapsed * rate)
 
+            -- 令牌不足 1 个 → 拒绝请求，返回 0
             if tokens < 1 then
                 redis.call('HSET', key, 'last', now)
                 redis.call('HSET', key, 'tokens', tokens)
@@ -57,6 +54,7 @@ public class TokenBucketRateLimiter {
                 return 0
             end
 
+            -- 令牌足够 → 扣 1 个，放行，返回 1
             tokens = tokens - 1
             redis.call('HSET', key, 'last', now)
             redis.call('HSET', key, 'tokens', tokens)

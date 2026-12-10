@@ -35,14 +35,10 @@ public class FeedCacheService {
     // 请求页面缓存 page
     public FeedPageSnapshot getPage(String key) {
         FeedPageSnapshot local = feedPageLocalCache.getIfPresent(key);
-        if (local != null) {
-            return local;
-        }
+        if (local != null) return local;
 
         String json = redis.opsForValue().get(FeedKeys.page(key));
-        if (json == null) {
-            return null;
-        }
+        if (json == null) return null;
 
         try {
             FeedPageSnapshot page = objectMapper.readValue(json, FeedPageSnapshot.class);
@@ -65,10 +61,9 @@ public class FeedCacheService {
         }
     }
 
+    // 请求分片缓存
     public Map<Long, FeedPostSnapshot> getPosts(List<Long> postIds) {
-        if (postIds == null || postIds.isEmpty()) {
-            return Map.of();
-        }
+        if (postIds == null || postIds.isEmpty()) return Map.of();
 
         List<Long> ids = postIds.stream().distinct().toList();
         List<String> keys = ids.stream().map(FeedKeys::postFragment).toList();
@@ -98,7 +93,7 @@ public class FeedCacheService {
         }
         return result;
     }
-
+    // 刷新分片缓存
     public void refreshPost(long postId) {
         KnowPostFeedRow row = knowPostMapper.findFeedRowById(postId);
         if (row == null || "deleted".equals(row.getStatus())) {
@@ -107,8 +102,7 @@ public class FeedCacheService {
         }
         putPost(toSnapshot(row));
     }
-
-    // 写回 分片缓存
+    // 写回分片缓存
     public void putPost(FeedPostSnapshot snapshot) {
         try {
             String json = objectMapper.writeValueAsString(snapshot);
@@ -148,15 +142,9 @@ public class FeedCacheService {
     }
 
     private List<String> parseArray(String json) {
-        if (json == null || json.isBlank()) {
-            return List.of();
-        }
-
+        if (json == null || json.isBlank()) return List.of();
         try {
-            return objectMapper.readValue(
-                    json,
-                    new TypeReference<List<String>>() {}
-            );
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
         } catch (Exception exception) {
             return List.of();
         }

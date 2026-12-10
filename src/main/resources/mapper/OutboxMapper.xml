@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.zhiguang.relation.outbox.OutboxMapper">
+<mapper namespace="com.zhiguang.relation.mapper.OutboxMapper">
 
     <!-- 不写 id 列：outbox.id 已经改成 AUTO_INCREMENT，由数据库生成。
          为什么必须单调自增：轮询式 relay 要靠 id 做游标，
