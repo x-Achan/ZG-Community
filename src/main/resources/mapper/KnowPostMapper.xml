@@ -167,30 +167,6 @@
     </select>
 
 
-    <!-- ===== 计数增减：GREATEST(...,0) 防止出现负数 =====
-     注意：这是"创可贴"，掩盖症状而已。
-     真正的病根是【明细写入】和【计数更新】分两次执行，无法原子。 -->
-    <update id="incrementLikeCount">
-        UPDATE know_posts
-        SET like_count = GREATEST(like_count + #{delta}, 0)
-        WHERE id = #{postId}
-    </update>
-
-    <update id="incrementFavCount">
-        UPDATE know_posts
-        SET fav_count = GREATEST(fav_count + #{delta}, 0)
-        WHERE id = #{postId}
-    </update>
-
-    <select id="findLikeCount" resultType="long">
-        SELECT like_count FROM know_posts WHERE id = #{postId}
-    </select>
-
-    <select id="findFavCount" resultType="long">
-        SELECT fav_count FROM know_posts WHERE id = #{postId}
-    </select>
-
-
     <sql id="FeedColumns">
         p.id,
         p.creator_id AS creatorId,

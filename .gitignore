@@ -25,3 +25,5 @@ application-local.properties
 *.key
 *.p12
 *.jks
+# WorkBuddy 工作区记忆与会话数据，不入库
+.workbuddy/

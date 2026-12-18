@@ -2,21 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zhiguang.counter.mapper.LikeRecordMapper">
 
-    <!-- 故意用裸 INSERT：重复时抛异常，语义明确。
-         不用 INSERT IGNORE（会连数据截断等其它错误一起吞掉），
-         也不用 ON DUPLICATE KEY UPDATE（受影响行数受驱动 CLIENT_FOUND_ROWS 影响，易踩坑）。 -->
-    <insert id="insert">
-        INSERT INTO like_record (user_id, post_id, type)
-        VALUES (#{userId}, #{postId}, #{type})
-    </insert>
-
-    <delete id="delete">
-        DELETE FROM like_record
-        WHERE user_id = #{userId}
-          AND post_id = #{postId}
-          AND type = #{type}
-    </delete>
-
+    <!-- 这批帖子中，该用户点赞过那些 -->
     <select id="findPostIdsByUserAndType" resultType="long">
         SELECT post_id
         FROM like_record
@@ -28,14 +14,14 @@
         </foreach>
     </select>
 
-    <!-- 单帖计数（懒重建用）：走 ix_post_type 索引 -->
+    <!-- 查一个帖子的点赞数 -->
     <select id="countByPostAndType" resultType="long">
         SELECT COUNT(*)
         FROM like_record
         WHERE post_id = #{postId} AND type = #{type}
     </select>
 
-    <!-- 批量计数（批量懒重建用）：一次 GROUP BY，不是 N 次查询 -->
+    <!-- 查询一批帖子的点赞数 -->
     <select id="countByPostIdsAndType" resultType="com.zhiguang.counter.mapper.dto.PostCountRow">
         SELECT post_id AS postId, COUNT(*) AS cnt
         FROM like_record
@@ -47,13 +33,19 @@
         GROUP BY post_id
     </select>
 
-    <!-- 写聚合落库：一次多值 INSERT 替 N 次单条 INSERT。
-     这正是压测里"唯一索引 gap 锁竞争"的解药：200 次插入 → 1 次插入。 -->
+    <!-- 写聚合落库 + 存在性过滤二合一：
+     1) 一条多值 INSERT 替代 N 次单条 INSERT，唯一索引只加一次锁
+     2) JOIN know_posts 把"不存在/已删除"的事件直接过滤掉，影响行数=0
+     3) INSERT IGNORE 让 Kafka 重投天然幂等 -->
     <insert id="batchInsertIgnore">
-        INSERT IGNORE INTO like_record (user_id, post_id, type) VALUES
-        <foreach collection="rows" item="r" separator=",">
-            (#{r.userId}, #{r.postId}, #{r.type})
+        INSERT IGNORE INTO like_record (user_id, post_id, type)
+        SELECT t.uid, t.pid, t.type
+        FROM (
+        <foreach collection="rows" item="r" separator=" UNION ALL ">
+            SELECT #{r.userId} AS uid, #{r.postId} AS pid, #{r.type} AS type
         </foreach>
+        ) t
+        JOIN know_posts p ON p.id = t.pid AND p.status != 'deleted'
     </insert>
 
     <delete id="batchDelete">
@@ -64,5 +56,12 @@
             (#{r.userId}, #{r.postId}, #{r.type})
         </foreach>
     </delete>
+
+    <!-- 位图重建用：走 ix_post_type (post_id, type, user_id) 覆盖索引，不回表 -->
+    <select id="findUserIdsByPostAndType" resultType="long">
+        SELECT user_id
+        FROM like_record
+        WHERE post_id = #{postId} AND type = #{type}
+    </select>
 
 </mapper>

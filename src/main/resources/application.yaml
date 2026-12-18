@@ -89,6 +89,7 @@ counter:
   cache:
     base-ttl-seconds: 7200
     jitter-seconds: 1200
+    bitmap-ttl-seconds: 2592000   # 位图 TTL：30 天，丢失后从 like_record 重建
 
 relation:
   outbox:

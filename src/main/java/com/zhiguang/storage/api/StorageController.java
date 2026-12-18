@@ -2,6 +2,8 @@ package com.zhiguang.storage.api;
 
 import com.zhiguang.auth.token.JwtService;
 
+import com.zhiguang.common.exception.BusinessException;
+import com.zhiguang.common.exception.ErrorCode;
 import com.zhiguang.knowpost.mapper.KnowPostMapper;
 import com.zhiguang.knowpost.model.KnowPost;
 import com.zhiguang.storage.OssStorageService;
@@ -40,12 +42,12 @@ public class StorageController {
     public StoragePresignResponse presign(@Valid @RequestBody StoragePresignRequest request,
                                           @AuthenticationPrincipal Jwt jwt) {
         long userId = jwtService.extractUserId(jwt);
-
+        // 预签名发布之前，经过了草稿阶段
         long postId;
         try {
             postId = Long.parseLong(request.postId());
         } catch (NumberFormatException e) {
-            throw new RuntimeException("postId 非法");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "postId 非法");
         }
 
         // 权限校验：postId 必须属于当前用户
@@ -53,13 +55,14 @@ public class StorageController {
         if (post == null
                 || post.getCreatorId() == null
                 || post.getCreatorId() != userId) {
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
 
         String scene = request.scene();
         String objectKey;
         String ext = normalizeExt(request.ext(), request.contentType(), scene);
 
+        // image和content构造不同的objectkey
         if ("knowpost_content".equals(scene)) {
             objectKey = "posts/" + postId + "/content" + ext;
         } else if ("knowpost_image".equals(scene)) {
@@ -67,10 +70,11 @@ public class StorageController {
             String rand = UUID.randomUUID().toString().replaceAll("-", "").substring(0, 8);
             objectKey = "posts/" + postId + "/images/" + date + "/" + rand + ext;
         } else {
-            throw new RuntimeException("不支持的上传场景");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "不支持的上传场景");
         }
 
         int expiresIn = 600; // 10 分钟
+        // 生成预签名
         String putUrl = ossStorageService.generatePresignedPutUrl(objectKey, request.contentType(), expiresIn);
         Map<String, String> headers = Map.of("Content-Type", request.contentType());
         return new StoragePresignResponse(objectKey, putUrl, headers, expiresIn);

@@ -4,26 +4,26 @@ import com.zhiguang.counter.model.CounterType;
 public final class CounterKeys {
     private CounterKeys() {}
 
-    /** 已缓存计数器的索引集合：成员形如 "12345:like"。用于对账抽样，避免 KEYS/SCAN 全库扫描。 */
+    /** 已缓存计数器的索引 ZSet：member=postId:type，score=最近登记/对账时间，对账按 score 升序轮询 */
     public static final String INDEX = "cnt:index";
-
-    /** 通用格式：cnt:{实体类型}:{实体ID}:{指标} */
-    public static String count(String entityType, String entityId, CounterType type) {
-        return "cnt:" + entityType + ":" + entityId + ":" + type.value();
-    }
-
-    /** 知文维度计数键：cnt:knowpost:{postId}:like */
-    public static String knowpost(long postId, CounterType type) {
-        return count("knowpost", String.valueOf(postId), type);
-    }
 
     /** 索引条目：postId:type */
     public static String indexEntry(long postId, CounterType type) {
         return postId + ":" + type.value();
     }
 
-    /** 位图事实层键：bm:{metric}:{etype}:{eid}:{chunk} */
+    /** 知文维度计数键：cnt:knowpost:{postId}:like */
+    public static String knowpost(long postId, CounterType type) {
+        return "cnt:" + "knowpost" + ":" + postId + ":" + type.value();
+    }
+
+    /** 位图分片键：bitmap:{etype}:{eid}:{metric}:{chunk} */
     public static String bitmap(String metric, String entityType, String entityId, long chunk) {
         return "bitmap:" + entityType + ":" + entityId + ":" + metric + ":" + chunk;
+    }
+
+    /** 位图已加载标记：bm:ready:{etype}:{eid}:{metric} */
+    public static String bitmapReady(String entityType, String entityId, String metric) {
+        return "bm:ready:" + entityType + ":" + entityId + ":" + metric;
     }
 }

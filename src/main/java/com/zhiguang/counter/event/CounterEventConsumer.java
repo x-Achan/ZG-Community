@@ -36,11 +36,12 @@ public class CounterEventConsumer {
 
     @KafkaListener(topics = "${counter.kafka.topic:counter-events}", groupId = "${spring.kafka.consumer.group-id:counter-persist}")
     public void onMessages(List<String> messages, Acknowledgment ack) {
+        // 空批保护
         if (messages == null || messages.isEmpty()) {
             ack.acknowledge();
             return;
         }
-        // ① 反序列化（单条坏数据不能拖垮整批）
+        // 1.反序列化，反序列化失败的事件直接跳过
         List<CounterEvent> events = new ArrayList<>(messages.size());
         for (String raw : messages) {
             try {
@@ -50,8 +51,8 @@ public class CounterEventConsumer {
             }
         }
 
-        // ② 同一个用户对同一帖子、同一指标可能在一个批次里连续切换。
-        // 按消息顺序覆盖，最终只保留最后一次操作，避免先取消后点赞被错误地删掉。
+        // 2.同一个用户对同一帖子、同一指标可能在一个批次里连续切换。
+        // 把一批事件按"哪一行（LikeRecordRow = uid + eid + metric 三元组）"聚合，同一行只保留最后一次的 delta
         Map<LikeRecordRow, Integer> finalStates = new LinkedHashMap<>(events.size());
         for (CounterEvent e : events) {
             try {
@@ -76,12 +77,20 @@ public class CounterEventConsumer {
             }
         });
 
-        // ③ 批量 INSERT / DELETE。唯一键和条件删除让 Kafka 重投保持幂等。
         if (!inserts.isEmpty()) {
-            likeRecordMapper.batchInsertIgnore(inserts);
+            int inserted = likeRecordMapper.batchInsertIgnore(inserts);
+            // 差值 = 重复点赞（唯一键冲突）或帖子不存在/已删除（JOIN 过滤）
+            if (inserted < inserts.size()) {
+                log.warn("[计数落库] 净新增 {}/{} 行，其余为重复点赞或目标帖子不存在",
+                        inserted, inserts.size());
+            }
         }
+
         if (!deletes.isEmpty()) {
-            likeRecordMapper.batchDelete(deletes);
+            int deleted = likeRecordMapper.batchDelete(deletes);
+            if (deleted < deletes.size()) {
+                log.warn("[计数落库] 净删除 {}/{} 行，其余为目标不存在或已被删", deleted, deletes.size());
+            }
         }
 
         // ④ 处理完才提交位点（手动 ack）

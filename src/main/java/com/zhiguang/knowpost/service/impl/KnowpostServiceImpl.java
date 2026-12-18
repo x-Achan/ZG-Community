@@ -4,6 +4,8 @@ package com.zhiguang.knowpost.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zhiguang.common.exception.BusinessException;
+import com.zhiguang.common.exception.ErrorCode;
 import com.zhiguang.counter.model.CounterType;
 import com.zhiguang.counter.service.CounterService;
 import com.zhiguang.feed.cache.FeedCacheService;
@@ -42,7 +44,11 @@ public class KnowpostServiceImpl implements KnowPostService {
     private final CounterService counterService;
 
 
-    // 创建草稿（无内容）
+    /**
+     * 点「发布笔记」先落空记录，拿 ID 给 OSS 拼 objectKey
+     * @param creatorId
+     * @return id 笔记的id
+     */
     @Override
     @Transactional
     public long createDraft(long creatorId){
@@ -65,6 +71,15 @@ public class KnowpostServiceImpl implements KnowPostService {
         return id;
     }
 
+    /**
+     * 正文 markdown 直传 OSS 后，回填 objectKey/etag/size/sha256
+     * @param creatorId
+     * @param id
+     * @param objectKey
+     * @param etag
+     * @param size
+     * @param sha256
+     */
     @Override
     @Transactional
     public void confirmContent(long creatorId, long id, String objectKey, String etag, Long size, String sha256) {
@@ -81,15 +96,20 @@ public class KnowpostServiceImpl implements KnowPostService {
 
         int updated = knowPostMapper.updateContent(post);
         if (updated == 0) {
-            throw new RuntimeException( "草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         writeFeedEvent(id, PostProjectionEvent.UPSERT);
     }
 
+    /**
+     * 编辑标题、标签、图片、简介
+     * @param creatorId
+     * @param id
+     * @param request
+     */
     @Override
     @Transactional
     public void updateMetadata(long creatorId, long id, KnowPostPatchRequest request) {
-
 
         KnowPost post = KnowPost.builder()
                 .id(id)
@@ -109,62 +129,90 @@ public class KnowpostServiceImpl implements KnowPostService {
         int updated = knowPostMapper.updateMetadata(post);
 
         if (updated == 0) {
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         writeFeedEvent(id, PostProjectionEvent.UPSERT);
     }
 
+    /**
+     * 草稿 → 正式发布
+     * @param creatorId
+     * @param id
+     */
     @Override
     @Transactional
     public void publish(long creatorId, long id) {
         int updated = knowPostMapper.publish(id,creatorId);
         if(updated == 0){
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
-
         writeFeedEvent(id, PostProjectionEvent.UPSERT);
     }
 
+    /**
+     * 作者置顶/取消置顶
+     * @param creatorId
+     * @param id
+     * @param isTop
+     */
     @Override
     @Transactional
     public void updateTop(long creatorId, long id, Boolean isTop) {
         int updated = knowPostMapper.updateTop(id, creatorId, isTop);
         if(updated == 0){
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         writeFeedEvent(id, PostProjectionEvent.UPSERT);
     }
 
+    /**
+     * 改可见范围（白名单五种
+     * @param creatorId
+     * @param id
+     * @param visible
+     */
     @Override
     @Transactional
     public void updateVisibility(long creatorId, long id, String visible) {
         if (!isValidVisible(visible)) {
-            throw new RuntimeException("可见性取值非法");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "可见性取值非法");
         }
         int updated = knowPostMapper.updateVisibility(id, creatorId, visible);
         if(updated == 0){
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         writeFeedEvent(id, PostProjectionEvent.UPSERT);
     }
+
+    /**
+     * 软删除（status='deleted'）
+     * @param creatorId
+     * @param id
+     */
 
     @Override
     @Transactional
     public void delete(long creatorId, long id) {
         int deleted = knowPostMapper.softDelete(id, creatorId);
         if(deleted == 0){
-            throw new RuntimeException("草稿不存在或无权限");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         writeFeedEvent(id, PostProjectionEvent.DELETE);
     }
 
+    /**
+     * 详情页，区分游客/粉丝/作者三种身份
+     * @param id
+     * @param currentUserIdNullable
+     * @return
+     */
     @Override
     @Transactional
     public KnowPostDetailResponse getDetail(long id, Long currentUserIdNullable) {
         KnowPostDetailRow row = knowPostMapper.findDetailById(id);
         // 不存在或已删除
         if(row == null || row.getStatus().equals("deleted")){
-            throw new RuntimeException("内容不存在");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
         // 权限校验
         // 公开策略：已发布且公开可见

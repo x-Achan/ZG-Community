@@ -3,7 +3,7 @@ package com.zhiguang.profile.api;
 import com.zhiguang.auth.token.JwtService;
 import com.zhiguang.profile.api.dto.ProfilePatchRequest;
 import com.zhiguang.profile.api.dto.ProfileResponse;
-import com.zhiguang.profile.service.ProfileService;
+import com.zhiguang.profile.service.ProfileServiceImpl;
 import com.zhiguang.storage.OssStorageService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +21,7 @@ public class ProfileController {
 
 
     private final JwtService jwtService;
-    private final ProfileService profileService;
+    private final ProfileServiceImpl profileService;
     private final OssStorageService ossStorageService;
 
 

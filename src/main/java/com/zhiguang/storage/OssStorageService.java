@@ -5,6 +5,8 @@ import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
 import com.aliyun.oss.model.GeneratePresignedUrlRequest;
 import com.aliyun.oss.model.PutObjectRequest;
+import com.zhiguang.common.exception.BusinessException;
+import com.zhiguang.common.exception.ErrorCode;
 import com.zhiguang.storage.config.OssProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,9 +27,11 @@ public class OssStorageService {
         ensureConfigured();
         String original = file.getOriginalFilename();
         String ext = "";
+        // 提取扩展名
         if (original != null && original.contains(".")) {
             ext = original.substring(original.lastIndexOf('.'));
         }
+        // 构建OSS中的 ObjecKey
         String objectKey = props.getFolder() + "/" + userId + "-" + Instant.now().toEpochMilli() + ext;
         OSS client = new OSSClientBuilder().build(props.getEndpoint(), props.getAccessKeyId(), props.getAccessKeySecret());
         try {
@@ -35,13 +39,14 @@ public class OssStorageService {
             PutObjectRequest request = new PutObjectRequest(props.getBucket(), objectKey, file.getInputStream());
             client.putObject(request);
         } catch (IOException e) {
-            throw new RuntimeException("头像文件读取失败");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "头像文件读取失败");
         } finally {
             client.shutdown();
         }
         return publicUrl(objectKey);
     }
 
+    // 通过 ObjectKey构建 Url
     public String publicUrl(String objectKey) {
         if (props.getPublicDomain() != null && !props.getPublicDomain().isBlank()) {
             return props.getPublicDomain().replaceAll("/$", "") + "/" + objectKey;
@@ -70,6 +75,7 @@ public class OssStorageService {
             client.shutdown();
         }
     }
+
     private void ensureConfigured() {
         if (props.getEndpoint() == null
                 || props.getAccessKeyId() == null

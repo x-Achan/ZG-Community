@@ -56,16 +56,6 @@ public interface KnowPostMapper {
 
 
 
-    /** 计数增减（delta 可正可负），GREATEST 保证不为负 */
-    int incrementLikeCount(@Param("postId") long postId, @Param("delta") int delta);
-
-    int incrementFavCount(@Param("postId") long postId, @Param("delta") int delta);
-
-    /** 读回权威计数 */
-    Long findLikeCount(@Param("postId") long postId);
-
-    Long findFavCount(@Param("postId") long postId);
-
     /**
      * 查询单个 Feed 卡片。
      */

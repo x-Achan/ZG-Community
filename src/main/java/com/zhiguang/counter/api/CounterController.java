@@ -24,7 +24,7 @@ public class CounterController {
         long userId = jwtService.extractUserId(jwt);
         return counterService.toggle(CounterType.LIKE,postId,userId,true);
     }
-    @DeleteMapping("/{postId}/like")
+    @DeleteMapping("/{postId}/unlike")
     public CounterActionResponse unlike(@PathVariable("postId") long postId,
                                       @AuthenticationPrincipal Jwt jwt){
         long userId = jwtService.extractUserId(jwt);
@@ -36,7 +36,7 @@ public class CounterController {
         long userId = jwtService.extractUserId(jwt);
         return counterService.toggle(CounterType.FAV,postId,userId,true);
     }
-    @DeleteMapping("/{postId}/fav")
+    @DeleteMapping("/{postId}/unfav")
     public CounterActionResponse unfav(@PathVariable("postId") long postId,
                                       @AuthenticationPrincipal Jwt jwt){
         long userId = jwtService.extractUserId(jwt);
