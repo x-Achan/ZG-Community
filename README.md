@@ -130,19 +130,36 @@ oss.bucket / endpoint
 
 > `rewriteBatchedStatements=true` 不能省：漏了之后 JDBC 批处理会退化成 N 次往返，多值 INSERT 的收益直接归零。
 
-### 3. 一键（Windows）
+### 3. Docker 一键启动（推荐）
 
-仓库自带 `start-dev.ps1`（`start-dev.cmd` 是它的双击包装）：按顺序拉起 Redis / Kafka / Canal → 前端 → 后端，并把日志写到 `.dev-logs/`。
+仓库自带 `Dockerfile` 与 `docker-compose.yml`，一条命令拉起 MySQL / Redis / Kafka / Canal / 后端应用（前端不在 compose 内，仍单独 `npm run dev`）。
 
-```powershell
-# 先看配置与端口状态，不启动任何进程
-.\start-dev.cmd -CheckOnly
+```bash
+# 可选：复制环境变量模板（不建 .env 也能用默认值直接起）
+cp .env.example .env
 
-# 正常启动（MySQL 需事先运行）
-.\start-dev.cmd
+# 构建并启动全部服务
+docker compose up -d --build
 ```
 
-脚本内的工具路径（Redis / Kafka / Canal / JDK / 前端根目录）是作者本机路径，**换机器需要先改文件顶部的 `$redisRoot`、`$kafkaRoot`、`$canalRoot`、`$javaRoot`、`$frontendRoot`**。
+| 服务 | 容器名 | 宿主机端口 | 说明 |
+|---|---|---|---|
+| MySQL | zg-mysql | 3307 | 首次启动自动执行 `db/schema.sql`、`db/feed_v1.sql`，并建 Canal 账号 |
+| Redis | zg-redis | 6380 | 密码由 `REDIS_PASSWORD` 控制，默认 `123321` |
+| Kafka | zg-kafka | 9094 | KRaft 单节点，无 ZooKeeper |
+| Canal | zg-canal | 11111 / 11112 | binlog → Kafka `canal-outbox`（flatMessage JSON） |
+| 后端 | zg-app | 8080 | 由 `Dockerfile` 多阶段构建 |
+
+宿主机端口刻意避开了 3306 / 6379 / 9092，避免与本机已装服务冲突；容器内一律走服务名（`mysql` / `redis` / `kafka`）。
+
+```bash
+docker compose ps            # 查看状态
+docker compose logs -f app   # 后端日志
+docker compose down          # 停止（保留数据卷）
+docker compose down -v       # 停止并清空数据卷（下次启动会重新执行 db/ 下的初始化 SQL）
+```
+
+> `db/*.sql` 的初始化只在 MySQL 数据卷为空时执行一次；改完 SQL 需 `docker compose down -v` 后重建。
 
 ### 4. 手动启动（跨平台）
 
@@ -167,7 +184,7 @@ curl -s -X POST http://localhost:8080/api/v1/auth/send-code \
 # 返回 200 + 验证码已发送（开发环境验证码见 Redis 键或日志）
 ```
 
-端口自检清单：`3306` MySQL、`6379` Redis、`9092` Kafka、`11112` Canal（Kafka 模式就绪按 metrics 端口判断，`11111` 客户端端口不可靠）、`8080` 后端、`5173` 前端。
+端口自检清单：`3306` MySQL、`6379` Redis、`9092` Kafka、`11112` Canal（Kafka 模式就绪按 metrics 端口判断，`11111` 客户端端口不可靠）、`8080` 后端、`5173` 前端。Docker 方式下宿主机端口为 `3307` / `6380` / `9094` / `11112` / `8080`。
 
 ### 6. 跑测试
 
@@ -185,17 +202,23 @@ mvn test
 ```text
 ZG-Community/
 ├── pom.xml                      # Spring Boot 3.4.1 / Java 17 / 依赖清单
-├── start-dev.cmd / .ps1         # Windows 一键开发环境（Redis/Kafka/Canal/前后端）
+├── Dockerfile                   # 多阶段构建：Maven 编译 → JRE 运行
+├── docker-compose.yml           # MySQL / Redis / Kafka / Canal / app 一键编排
+├── .env.example                 # compose 变量模板（不建 .env 也能用默认值起）
+├── docker/
+│   ├── canal/                   # Canal 容器配置（flatMessage → Kafka）
+│   └── mysql/init/              # MySQL 初始化脚本（建 Canal 账号）
 ├── db/
 │   ├── schema.sql               # 全部建表 + 唯一索引
 │   └── feed_v1.sql              # Feed 游标分页复合索引
 ├── docs/
-│   └── interview/               # 面试官 system prompt 与背景资料（项目问答演练用）
-├── artifacts/feed-flow-vibe/    # 一次性演示产物（渲染脚本 + 音频 + QA 截图，含 ffmpeg 二进制）
+│   ├── experience/              # Redis 踩坑与限流实现笔记
+│   └── test-results/            # 认证 / 计数压测报告
 └── src/
     ├── main/java/com/zhiguang/
     │   ├── ZhiguangApplication.java
     │   ├── auth/                # 注册登录、验证码、JWT(RS256)、刷新令牌、安全配置
+    │   ├── common/              # 统一异常体系与全局异常处理
     │   ├── config/              # Redisson
     │   ├── counter/             # 点赞收藏：Lua 计数、Kafka 事件、批量落库、对账任务
     │   ├── feed/                # Feed：收件箱 ZSet、推拉投影、Caffeine+Redis 两级缓存、游标
@@ -222,7 +245,7 @@ ZG-Community/
 | `POST /api/v1/auth/send-code` `register` `login` `token/refresh` `logout` `password/reset`、`GET /me` | 认证 |
 | `POST /api/v1/knowposts/draft`、`POST /{id}/content/confirm`、`PATCH /{id}/patch` `/{id}/top` `/{id}/visible`、`DELETE /delete/{id}` | 帖子 |
 | `GET /api/v1/knowposts/feed`、`/feed/mine`、`/feed/users/{authorId}`、`/feed/following` | Feed（游标分页） |
-| `POST /api/v1/counter/{postId}/like`、`DELETE .../like`、`POST .../fav`、`DELETE .../fav` | 点赞/收藏 |
+| `POST /api/v1/counter/{postId}/like`、`DELETE .../unlike`、`POST .../fav`、`DELETE .../unfav` | 点赞/收藏 |
 | `POST /api/v1/relation/follow` `unfollow`、`GET /status` `/following` `/followers` `/counter` | 关注关系 |
 | `PATCH /api/v1/profile/patch`、`POST /api/v1/profile/avatar` | 个人主页 |
 | `POST /api/v1/storage/presign` | 获取 OSS 直传地址 |
@@ -236,7 +259,6 @@ ZG-Community/
 - **密钥**：`src/main/resources/keys/*.pem` 是**开发用**密钥对，随仓库提供只为让本地开箱即跑；生产环境请替换并改为外部注入（KMS / 环境变量），不要直接复用。
 - **敏感配置**：数据库口令、Redis 口令、OSS AK/SK 建议全部走环境变量；当前 `application.yaml` 里的明文值仅用于本地。
 - **Canal 可选**：未部署 Canal 时，关系缓存不会收到投影事件，表现为"关注后列表刷新变慢但仍正确"（读路径会回源重建）。
-- **`artifacts/`**：历史演示产物，不影响后端构建；若在意仓库体积可以单独清理。
 - **协议**：仅供学习与作品展示使用，未附带开源许可证。
 
 ---

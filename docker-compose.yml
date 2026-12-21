@@ -1,0 +1,191 @@
+name: zhiguang
+
+services:
+  # ==========================================================
+  # MySQL 8：事实源存储 + Canal 的 binlog 来源
+  # ==========================================================
+  mysql:
+    image: mysql:8.0.40
+    container_name: zg-mysql
+    restart: unless-stopped
+    command:
+      # ★ 不用挂载 my.cnf：Windows bind mount 出来的文件是 world-writable，
+      #   MySQL 会直接忽略（"World-writable config file ... is ignored"），
+      #   导致 binlog 静默不开启、Canal 连不上。这里改用命令行参数，行为确定。
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+      # ===== Canal 依赖：binlog 必须 ROW 格式 + FULL 行镜像 =====
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-expire-logs-seconds=2592000
+      # ===== 容量：应用 Hikari maximum-pool-size=50，留出 Canal 与运维余量 =====
+      - --max-connections=500
+      - --innodb-buffer-pool-size=512M
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      # 官方 entrypoint 会建库，并把 initdb.d 下的脚本都跑在这个库里（等价于 USE zhiguang）
+      MYSQL_DATABASE: zhiguang
+      TZ: Asia/Shanghai
+    ports:
+      # 宿主机 3306 已被本机 MySQL 占用，这里映射到 3307
+      - "3307:3306"
+    volumes:
+      - zg-mysql-data:/var/lib/mysql
+      # 初始化按文件名顺序执行：建表 -> 补 Feed 索引 -> 建 Canal 账号。
+      # 直接挂 db/ 源文件，不在仓库里维护 SQL 副本，避免两边漂移。
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/feed_v1.sql:/docker-entrypoint-initdb.d/02-feed_v1.sql:ro
+      - ./docker/mysql/init/03-canal-user.sql:/docker-entrypoint-initdb.d/03-canal-user.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    networks:
+      - zg
+
+  # ==========================================================
+  # Redis 7：二级缓存、Bitmap 计数、ZSet 榜单、Lua 限流
+  # ==========================================================
+  redis:
+    image: redis:7.4-alpine
+    container_name: zg-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-123321}"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - zg-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-123321}
+    networks:
+      - zg
+
+  # ==========================================================
+  # Kafka 3.9（KRaft 单节点，无 ZooKeeper）
+  # ==========================================================
+  kafka:
+    image: apache/kafka:3.9.2
+    container_name: zg-kafka
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # PLAINTEXT 给容器内（应用 + Canal）用；EXTERNAL 给宿主机 IDEA 调试用
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+    ports:
+      - "9094:9094"
+    volumes:
+      - zg-kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    networks:
+      - zg
+
+  # ==========================================================
+  # Canal 1.1.8：MySQL binlog -> Kafka canal-outbox（flatMessage JSON）
+  # ==========================================================
+  canal:
+    image: canal/canal-server:v1.1.8
+    container_name: zg-canal
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "11111:11111"
+      - "11112:11112"
+    volumes:
+      # 覆盖镜像自带配置（保留 conf 下的 spring/、logback.xml 等其余文件）
+      - ./docker/canal/canal.properties:/home/admin/canal-server/conf/canal.properties
+      - ./docker/canal/example/instance.properties:/home/admin/canal-server/conf/example/instance.properties
+      - zg-canal-logs:/home/admin/canal-server/logs
+    healthcheck:
+      # 用 metrics 端口（11112）判就绪 —— 官方 app.sh 自身也用它做启动检查。
+      # kafka 模式下 11111 的 tcp server 可能不监听，不能当就绪信号。
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 11112"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks:
+      - zg
+
+  # ==========================================================
+  # 知光社区后端
+  # ==========================================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zhiguang-app:0.0.1-SNAPSHOT
+    container_name: zg-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_PORT: 8080
+      # --- MySQL（服务名而非 localhost）---
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zhiguang?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8&rewriteBatchedStatements=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      # --- Redis（RedissonConfig 复用同一份 spring.data.redis.*）---
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-123321}
+      # --- Kafka ---
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # --- 阿里云 OSS：不配也能启动，只有调用上传/签名接口才会报错 ---
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+    ports:
+      - "8080:8080"
+    networks:
+      - zg
+
+networks:
+  zg:
+    name: zhiguang-net
+    driver: bridge
+
+volumes:
+  zg-mysql-data:
+  zg-redis-data:
+  zg-kafka-data:
+  zg-canal-logs:

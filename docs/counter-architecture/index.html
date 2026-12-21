@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知光 · 计数模块架构图</title>
+<style>
+  :root{
+    --bg:#f5f7fa;--card:#ffffff;--fg:#1f2328;--muted:#667085;--border:#d8dee4;
+    --accent:#1d4ed8;--accent-soft:#eef4ff;--code-bg:#f0f2f5;--amber:#8a5a00;--amber-bg:#fff8e6;--amber-bd:#ecd192;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--muted:#8b949e;--border:#30363d;
+      --accent:#79a8ff;--accent-soft:#14233c;--code-bg:#1f2630;--amber:#ffd68a;--amber-bg:#2c2311;--amber-bd:#6b5322}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+  main{max-width:980px;margin:0 auto;padding:48px 24px 80px}
+  .eyebrow{margin:0 0 10px;font:600 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+  h1{margin:0;font-size:30px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+  .lede{margin:14px 0 0;max-width:780px;color:var(--muted);font-size:15px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+  nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+  nav a{display:inline-block;padding:5px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;color:var(--fg);background:var(--card)}
+  nav a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+  section{margin-top:56px}
+  .sec-head{display:flex;align-items:baseline;gap:12px}
+  .sec-head .num{font:600 14px/1 var(--mono);color:var(--accent)}
+  .sec-head h2{margin:0;font-size:21px;font-weight:600;letter-spacing:-.005em}
+  .sec-head .tag{margin-left:auto;font-size:12px;color:var(--muted)}
+  .lead{margin:10px 0 0;color:var(--muted);font-size:14.5px;max-width:860px}
+  figure{margin:18px 0 0;padding:0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--card)}
+  figure img{display:block;width:100%;height:auto}
+  .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px}
+  .note{padding:14px 18px 15px;background:var(--card);border:1px solid var(--border);border-radius:12px}
+  .note h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--fg)}
+  .note p{margin:0;font-size:13.5px;line-height:1.65;color:var(--muted)}
+  .note ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.65;color:var(--muted)}
+  .note li+li{margin-top:3px}
+  .table-wrap{margin-top:18px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+  tr:last-child td{border-bottom:0}
+  th{font-size:12px;font-weight:600;color:var(--muted);background:var(--code-bg);white-space:nowrap}
+  td:first-child{font-weight:500;color:var(--fg)}
+  td:last-child{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+  .callout{margin-top:16px;padding:14px 18px 15px;border:1px solid var(--amber-bd);border-left:3px solid var(--amber);border-radius:10px;background:var(--amber-bg)}
+  .callout h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--amber)}
+  .callout ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.65;color:var(--amber)}
+  .callout li+li{margin-top:3px}
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+  @media print{
+    body{background:#fff;color:#111}
+    main{max-width:none;padding:0}
+    nav{display:none}
+    section{break-inside:avoid;margin-top:32px}
+    figure,.note,.table-wrap{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Zhiguang / counter module</p>
+    <h1>计数模块架构图</h1>
+    <p class="lede">
+      从用户场景出发：点赞 / 取消、刷 Feed、打开详情三条请求，经同一读写收口 <code>CounterService</code>，
+      同步读写 Redis，Kafka 异步批量落 <code>like_record</code>，定时对账做最后一道纠偏。
+      图中类名、Lua 脚本名、Redis key 格式与代码一致（<code>com.zhiguang.counter</code>），
+      标注的数值来自 <a href="../test-results/counter-test-report.md">counter 计数模块测试报告</a>（代码版本 <code>f920da0</code>）。
+    </p>
+    <nav>
+      <a href="#overview">01 全链路总览</a>
+      <a href="#write">02 写路径</a>
+      <a href="#read">03 读路径</a>
+      <a href="#async">04 异步落库与对账</a>
+      <a href="#evidence">设计点与数据</a>
+      <a href="#gaps">已知缺口</a>
+    </nav>
+  </header>
+
+  <section id="overview">
+    <div class="sec-head">
+      <span class="num">01</span>
+      <h2>全链路总览</h2>
+      <span class="tag">用户请求 → 返回</span>
+    </div>
+    <p class="lead">
+      写请求只到 <code>CounterController</code> → <code>toggle</code>；读请求分两处：
+      <code>FeedServiceImpl.hydrate</code> 批量取计数与“我是否赞过”，<code>KnowpostServiceImpl</code> 取详情页计数与状态。
+      所有路径收口到 <code>CounterService</code>：Redis 承接同步读写的计数与位图，Kafka 承接明细事件，
+      MySQL 的 <code>like_record</code> 是唯一真相源，对账任务在旁路纠偏。
+    </p>
+    <figure><img src="01-overview.svg" alt="计数模块全链路总览：用户场景、应用入口、CounterService、Redis/Kafka/MySQL 与对账、消费旁路"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>请求怎么走</h3>
+        <p>写：Controller → toggle → Redis 位图判重 → 发 Kafka 事件 → Redis 计数增减 → 返回 <code>{type, active, count, changed}</code>。读：Feed 用 <code>getCounts</code> + <code>getActionPostIds</code>，详情页用 <code>getCount</code> + <code>isLiked</code>，缓存/位图缺失才回源 <code>like_record</code>。</p>
+      </div>
+      <div class="note">
+        <h3>为什么这么分</h3>
+        <p>同步路径只保留“判重 + 计数”两件必须立刻知道结果的事，明细落库、计数纠偏都异步化。热点帖的计数不再更新主表同一行，读路径也不会被单条明细写入阻塞。</p>
+      </div>
+      <div class="note">
+        <h3>最终一致靠什么</h3>
+        <p>Redis 计数是“可修正的缓存”（TTL 7200~8400s），不是权威值；<code>like_record</code> 才是真相源。对账每 5 分钟按 ZSet 游标取 200 条，和真值比对后做差值修正。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="write">
+    <div class="sec-head">
+      <span class="num">02</span>
+      <h2>写路径 · toggle 的六步</h2>
+      <span class="tag">POST / like · fav ／ DELETE / unlike · unfav</span>
+    </div>
+    <p class="lead">
+      用户一次点击的同步链路：先确保该帖位图就绪，再用一段 Lua 原子完成判重与写位，然后发事件（失败回滚位图），
+      最后原子增减计数；计数键缺失时从 MySQL 取真值并叠加本次增量，避免重建吞掉本次操作。
+    </p>
+    <figure><img src="02-write-path.svg" alt="写路径六步流程与每一步的设计点：鉴权定位、确保位图就绪、Lua 原子判重、发 Kafka 事件并回滚、写计数、返回响应"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>原子判重</h3>
+        <p><code>TOGGLE_BIT</code> 把 <code>GETBIT</code> 比较与 <code>SETBIT</code> 写位放进同一 Lua，重复点击或网络重试只会放行一次。命中“未变化”直接返回当前计数（<code>changed=false</code>），不写计数也不发事件。</p>
+      </div>
+      <div class="note">
+        <h3>失败补偿与重建</h3>
+        <p>发 Kafka 抛异常时反向执行 <code>TOGGLE_BIT</code> 回滚位图再报错，避免“位图已赞但没计数”。计数键缺失走 <code>INIT_AND_INCR</code>：先写真值，再叠加本次 delta，TTL = 7200 + rand(0..1200)s，并登记 <code>cnt:index</code>。</p>
+      </div>
+      <div class="note">
+        <h3>被实测打脸的取舍</h3>
+        <p>生产者 <code>.get(5s)</code> 同步等 ack 换来了“失败可回滚”，但突发 500 次时接口 p99 没有下降（660→728ms）。真实收益是 DB 侧：INSERT 500→3 条、行锁等待 499→0。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="read">
+    <div class="sec-head">
+      <span class="num">03</span>
+      <h2>读路径 · 批量优先，缺失兜底</h2>
+      <span class="tag">Feed 首屏 · 帖子详情</span>
+    </div>
+    <p class="lead">
+      Feed 一次取 20 帖的计数与“我赞过/藏过”：计数用一次 <code>MGET</code>，状态用一次 pipeline（<code>EXISTS ready</code> + <code>GETBIT</code>）。
+      只有未命中的部分才发 SQL，且不在这里批量重建位图；详情页单帖走 <code>getCount</code> 的 256 分段锁 single-flight 与 <code>isLiked</code> 的按需重建。
+    </p>
+    <figure><img src="03-read-path.svg" alt="读路径三条链路：getCounts 的 MGET 与缺失批量回源；getActionPostIds 的 pipeline 与 SQL 兜底；详情页 getCount 的 single-flight 与 isLiked 的 ready 检查"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>为什么 ready 标记是必须的</h3>
+        <p>Redis 重启或位图过期后，空的位图会把“赞过”读成“未赞”。<code>bm:ready</code> 存在才信 <code>GETBIT</code>；不存在时先用 1 条 SQL 查该用户在这批帖中的记录兜底（<code>getActionPostIds</code>），或按需重建整帖位图（<code>isLiked</code> / <code>toggle</code>）。</p>
+      </div>
+      <div class="note">
+        <h3>为什么不批量重建位图</h3>
+        <p>Feed 上 N 个帖子各重建一次位图 = N 次全量扫描，成本不可控。所以 Feed 的未就绪分支只走 1 条 SQL 兜底，重建留给详情页读取或点赞时按需触发。</p>
+      </div>
+      <div class="note">
+        <h3>single-flight 的代价</h3>
+        <p>200 并发同时缺 key 时，分段锁只让 1 个线程回源，SQL 从 200 条降到 1 条；等待线程串行进锁逐个二次检查 Redis，p99 从 3.5ms 升到 98.9ms。这是用瞬时尾延迟换 DB 稳定。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="async">
+    <div class="sec-head">
+      <span class="num">04</span>
+      <h2>异步落库与对账自愈</h2>
+      <span class="tag">最终一致的两道保险</span>
+    </div>
+    <p class="lead">
+      消费端把一批事件按 <code>(uid, post_id, type)</code> 聚合，只保留同批最后一次的 delta，再批量 <code>INSERT IGNORE</code>（<code>JOIN know_posts</code> 过滤不存在/已删）或批量 <code>DELETE</code>，处理完才手动 ack。
+      对账任务每 5 分钟按 ZSet 游标取最久未对账的 200 条，逐指标一条 <code>GROUP BY</code> 查真值，再用 <code>CORRECT_COUNTER</code> Lua 修正。
+    </p>
+    <figure><img src="04-async-reconcile.svg" alt="异步落库四步与对账自愈四步，以及 CORRECT_COUNTER 的三种差值分支与实测数据"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>幂等不靠 eventId</h3>
+        <p>消费端不维护去重表，靠 <code>uk_user_post_type</code> 唯一键 + <code>INSERT IGNORE</code>：Kafka 重复投递不会产生重复行；同批 like→unlike 的连续切换在内存合并后只落最后一次状态。</p>
+      </div>
+      <div class="note">
+        <h3>对账容忍窗口</h3>
+        <p><code>0 &lt; cur − truth ≤ 1000</code> 视为“异步落库还在路上”，不修正；负向漂移和超过 1000 的正向漂移立即用 <code>INCRBY</code> 修回。代价是 ≤1000 的小漂移只能等计数键 TTL 过期重建。</p>
+      </div>
+      <div class="note">
+        <h3>单轮成本可控</h3>
+        <p>ZSet 按 score 轮询（查过就把 score 刷成当前时间），每轮 200 条、每类 1 条 SQL，实测 372ms。计数键已过期则把该索引条目移出 ZSet，避免死成员长期占位。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="evidence">
+    <div class="sec-head">
+      <span class="num">05</span>
+      <h2>设计点 ↔ 实测数据 ↔ 代码位置</h2>
+      <span class="tag">来源：counter-test-report.md</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>设计点</th><th>实测（对照无设计）</th><th>代码位置</th></tr></thead>
+        <tbody>
+          <tr><td>位图 Lua 原子判重</td><td>100 并发只放行 1 次；旧逻辑（先查再插）中位多计 52 次</td><td>CounterService.TOGGLE_BIT</td></tr>
+          <tr><td>计数抽离主表</td><td>热点帖 p99 215.5→148.4ms，吞吐 905→1351/s，行锁等待 199→0</td><td>CounterService.toggle</td></tr>
+          <tr><td>Kafka 异步 + 批量落库</td><td>突发 500 次：INSERT 500→3 条，行锁等待 499→0，明细 500 行最终一致</td><td>CounterEventConsumer.onMessages</td></tr>
+          <tr><td>single-flight 重建</td><td>200 并发回源 200→1 条 SQL；p99 3.5→98.9ms（取舍）</td><td>CounterService.getCount</td></tr>
+          <tr><td>MGET 批量读</td><td>Feed 20 帖热 7.03→0.40ms；冷 20→1 条 SQL</td><td>CounterService.getCounts</td></tr>
+          <tr><td>TTL 抖动 + ready</td><td>100 个 key 分布在 7204~8385s；ready 固定比位图短 60s</td><td>nextTtlMillis / ensureBitmapReady</td></tr>
+          <tr><td>位图按需重建</td><td>1000 行重建 60ms；重启后重复点赞 changed=false、取消正常</td><td>ensureBitmapReady</td></tr>
+          <tr><td>对账差值修正</td><td>单轮 200 帖 372ms / 1 条 SQL；±大漂移 1 轮修回，+500/+1000 保持</td><td>CounterReconcileTask</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="gaps">
+    <div class="sec-head">
+      <span class="num">06</span>
+      <h2>已知缺口（截至 f920da0）</h2>
+      <span class="tag">如实标注，不藏</span>
+    </div>
+    <div class="callout">
+      <h3>面试时主动说明的四条</h3>
+      <ul>
+        <li><strong>P1 冷缓存 + 在途事件会 +1 多计：</strong>计数键缺失时先发事件、再查真值 +1，若消费端抢先落库，真值已含本次 +1；该漂移落在对账 1000 容忍内不会自动修（<code>KnownIssueColdCacheRaceBench</code> 已复现 2 vs 1）。</li>
+        <li><strong>P2 消费者无错误处理器：</strong>DB 短时不可用会 0 延迟重试后跳过整批并提交位点，明细丢失；对账拿到变小的真值反而会把计数下调。</li>
+        <li><strong>P2 生产者同步等 ack：</strong>超时按“已发送”处理，后续失败无回调；同时是突发场景接口 p99 未降的主因。</li>
+        <li><strong>P2 取消收藏路由不对称：</strong><code>DELETE /{postId}/unfav</code> 应为 <code>/fav</code>；另外 <code>pom.xml</code> 未引入 <code>commons-pool2</code>，<code>lettuce.pool</code> 配置实际未生效。</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    知光项目 · 计数模块架构图 · 代码版本 <code>f920da0</code> · 2026-12-21 生成<br>
+    每张图都是独立的 SVG 文件（<code>01-overview.svg</code> ～ <code>04-async-reconcile.svg</code>），可直接插入 README、飞书文档或 PPT；数据与局限详见 <a href="../test-results/counter-test-report.md">counter-test-report.md</a>。
+  </footer>
+</main>
+</body>
+</html>

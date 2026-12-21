@@ -1,6 +1,7 @@
 package com.zhiguang;
 
 import com.zhiguang.counter.mapper.LikeRecordMapper;
+import com.zhiguang.counter.mapper.dto.LikeRecordRow;
 import com.zhiguang.counter.model.CounterType;
 import com.zhiguang.counter.schema.CounterKeys;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,7 +50,7 @@ class CounterReconcileDeltaTest {
         String key = key();
 
         // ① 建立基线：真相源有 1 条，Redis 与之一致
-        likeRecordMapper.insert(newUserId(), POST_ID, TYPE.value());
+        likeRecordMapper.batchInsertIgnore(List.of(new LikeRecordRow(newUserId(), POST_ID, TYPE.value())));
         long truth0 = likeRecordMapper.countByPostAndType(POST_ID, TYPE.value());
         redis.opsForValue().set(key, String.valueOf(truth0));
 
@@ -61,7 +63,7 @@ class CounterReconcileDeltaTest {
         long delta = truthRead - current;
 
         // ④ 模拟"读取之后、修正之前"来了一次并发点赞（写明细 + Redis 自增）
-        likeRecordMapper.insert(newUserId(), POST_ID, TYPE.value());   // 真相 +1
+        likeRecordMapper.batchInsertIgnore(List.of(new LikeRecordRow(newUserId(), POST_ID, TYPE.value())));   // 真相 +1
         redis.opsForValue().increment(key);                            // Redis +1
 
         // ⑤ 模拟对账的【修正阶段】：应用差值
@@ -75,6 +77,6 @@ class CounterReconcileDeltaTest {
 
         // 清理 Redis 痕迹
         redis.delete(key);
-        redis.opsForSet().remove(CounterKeys.INDEX, CounterKeys.indexEntry(POST_ID, TYPE));
+        redis.opsForZSet().remove(CounterKeys.INDEX, CounterKeys.indexEntry(POST_ID, TYPE));
     }
 }

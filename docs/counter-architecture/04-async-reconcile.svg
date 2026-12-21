@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 472" width="680" height="472" role="img" aria-labelledby="t4 d4" style="max-width:100%;height:auto;display:block">
+  <title id="t4">异步落库与对账自愈</title>
+  <desc id="d4">上半部分：CounterEventConsumer 批量消费 Kafka 事件，按 uid、帖子、指标末态合并后批量 INSERT IGNORE 或 DELETE 写入 like_record。下半部分：CounterReconcileTask 每五分钟用 Redisson 锁取 ZSet 中队头 200 条，批量查真值并用 CORRECT_COUNTER Lua 按差值修正计数。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--fg:#1f2328;--muted:#667085;--line:#8c959f;
+      --amber-bg:#fff7e6;--amber-bd:#ecd192;--amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;
+      --amber-bg:#2c2311;--amber-bd:#6b5322;--amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .hd{font-size:13px;font-weight:500;fill:var(--fg)}
+    .at{font-size:14px;font-weight:500;fill:var(--amber-fg)}
+    .at13{font-size:13px;font-weight:500;fill:var(--amber-fg)}
+    .as{font-size:12px;fill:var(--amber-sub)}
+    .an{fill:var(--amber-bg);stroke:var(--amber-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+  </style>
+
+  <rect x="0" y="0" width="680" height="472" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">异步落库 · 对账自愈（最终一致的两道保险）</text>
+
+  <text class="hd" x="40" y="64" dominant-baseline="central">① 异步落库 · CounterEventConsumer（Kafka 批量消费）</text>
+
+  <rect class="an" x="40" y="80" width="138" height="60" rx="8"/>
+  <text class="at" x="109" y="99" text-anchor="middle" dominant-baseline="central">批量监听</text>
+  <text class="as" x="109" y="116" text-anchor="middle" dominant-baseline="central">≤500 条 / 批</text>
+  <text class="as" x="109" y="131" text-anchor="middle" dominant-baseline="central">手动 ack</text>
+
+  <line class="arr" x1="180" y1="110" x2="192" y2="110"/>
+
+  <rect class="an" x="194" y="80" width="138" height="60" rx="8"/>
+  <text class="at" x="263" y="99" text-anchor="middle" dominant-baseline="central">反序列化</text>
+  <text class="as" x="263" y="116" text-anchor="middle" dominant-baseline="central">坏事件跳过</text>
+
+  <line class="arr" x1="334" y1="110" x2="346" y2="110"/>
+
+  <rect class="an" x="348" y="80" width="138" height="60" rx="8"/>
+  <text class="at" x="417" y="99" text-anchor="middle" dominant-baseline="central">末态合并</text>
+  <text class="as" x="417" y="116" text-anchor="middle" dominant-baseline="central">(uid,pid,type)</text>
+  <text class="as" x="417" y="131" text-anchor="middle" dominant-baseline="central">同批只留最后一次</text>
+
+  <line class="arr" x1="488" y1="110" x2="500" y2="110"/>
+
+  <rect class="an" x="502" y="80" width="138" height="60" rx="8"/>
+  <text class="at" x="571" y="99" text-anchor="middle" dominant-baseline="central">批量落库</text>
+  <text class="as" x="571" y="116" text-anchor="middle" dominant-baseline="central">INSERT IGNORE</text>
+  <text class="as" x="571" y="131" text-anchor="middle" dominant-baseline="central">DELETE IN (...)</text>
+
+  <rect class="an" x="40" y="156" width="600" height="64" rx="8"/>
+  <text class="at13" x="340" y="176" text-anchor="middle" dominant-baseline="central">突发 500 次点赞：INSERT 500 → 3 条 · 行锁等待 499 → 0</text>
+  <text class="as" x="340" y="198" text-anchor="middle" dominant-baseline="central">幂等不靠 eventId：唯一键 uk_user_post_type + INSERT IGNORE，Kafka 重投不会产生重复行</text>
+
+  <text class="hd" x="40" y="256" dominant-baseline="central">② 对账自愈 · CounterReconcileTask（每 5 分钟，Redisson 锁）</text>
+
+  <rect class="an" x="40" y="272" width="138" height="60" rx="8"/>
+  <text class="at" x="109" y="291" text-anchor="middle" dominant-baseline="central">抢分布式锁</text>
+  <text class="as" x="109" y="308" text-anchor="middle" dominant-baseline="central">tryLock(0)</text>
+  <text class="as" x="109" y="323" text-anchor="middle" dominant-baseline="central">抢不到跳过本轮</text>
+
+  <line class="arr" x1="180" y1="302" x2="192" y2="302"/>
+
+  <rect class="an" x="194" y="272" width="138" height="60" rx="8"/>
+  <text class="at" x="263" y="291" text-anchor="middle" dominant-baseline="central">取最久未对账</text>
+  <text class="as" x="263" y="308" text-anchor="middle" dominant-baseline="central">ZSet 队头 200 条</text>
+  <text class="as" x="263" y="323" text-anchor="middle" dominant-baseline="central">score=上次时间</text>
+
+  <line class="arr" x1="334" y1="302" x2="346" y2="302"/>
+
+  <rect class="an" x="348" y="272" width="138" height="60" rx="8"/>
+  <text class="at" x="417" y="291" text-anchor="middle" dominant-baseline="central">清理 + 游标</text>
+  <text class="as" x="417" y="308" text-anchor="middle" dominant-baseline="central">删过期 key 的索引</text>
+  <text class="as" x="417" y="323" text-anchor="middle" dominant-baseline="central">刷新 score 后分组</text>
+
+  <line class="arr" x1="488" y1="302" x2="500" y2="302"/>
+
+  <rect class="an" x="502" y="272" width="138" height="60" rx="8"/>
+  <text class="at" x="571" y="291" text-anchor="middle" dominant-baseline="central">批量查真值</text>
+  <text class="as" x="571" y="308" text-anchor="middle" dominant-baseline="central">每类 1 条 GROUP BY</text>
+  <text class="as" x="571" y="323" text-anchor="middle" dominant-baseline="central">查询 like_record 真值</text>
+
+  <line class="arr" x1="340" y1="334" x2="340" y2="346"/>
+
+  <rect class="an" x="40" y="348" width="600" height="104" rx="8"/>
+  <text class="at13" x="56" y="369" dominant-baseline="central">CORRECT_COUNTER · Lua 原子差值修正</text>
+  <text class="as" x="56" y="390" dominant-baseline="central">diff = cur − truth：= 0 不动；0 &lt; diff ≤ 1000 视为在途不修；其余 INCRBY(truth − cur)</text>
+  <text class="as" x="56" y="410" dominant-baseline="central">单轮 200 帖：372ms · 1 条 SELECT（批量 GROUP BY，不是 200 条单查）</text>
+  <text class="as" x="56" y="430" dominant-baseline="central">容忍窗口是在途保护：代价是 ≤1000 的正向漂移不修，只能等计数键 TTL（2~2.3h）过期</text>
+</svg>

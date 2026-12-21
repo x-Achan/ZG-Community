@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 572" width="680" height="572" role="img" aria-labelledby="t3 d3" style="max-width:100%;height:auto;display:block">
+  <title id="t3">读路径：Feed 批量读与详情页按需读</title>
+  <desc id="d3">三条读链路：Feed 计数用 getCounts 的 MGET 批量读与缺失批量回源；Feed 我的状态用 getActionPostIds 的一次 pipeline 加 SQL 兜底；详情页用 getCount 的 single-flight 重建与 isLiked 的 ready 检查。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--panel:#f6f8fa;--fg:#1f2328;--muted:#667085;--line:#8c959f;--border:#d0d7de;
+      --blue-bg:#eef4ff;--blue-bd:#b3c9f0;--blue-fg:#18315b;--blue-sub:#3f5c8a;
+      --amber-bg:#fff7e6;--amber-bd:#ecd192;--amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--panel:#161b22;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;--border:#30363d;
+      --blue-bg:#12233d;--blue-bd:#2e4c78;--blue-fg:#d4e4ff;--blue-sub:#9dbbe3;
+      --amber-bg:#2c2311;--amber-bd:#6b5322;--amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .hd{font-size:13px;font-weight:500;fill:var(--fg)}
+    .bt{font-size:14px;font-weight:500;fill:var(--blue-fg)}
+    .bs{font-size:12px;fill:var(--blue-sub)}
+    .at{font-size:14px;font-weight:500;fill:var(--amber-fg)}
+    .as{font-size:12px;fill:var(--amber-sub)}
+    .nt{font-size:11px;fill:var(--muted)}
+    .nb{fill:var(--panel);stroke:var(--border);stroke-width:1}
+    .bn{fill:var(--blue-bg);stroke:var(--blue-bd);stroke-width:1}
+    .an{fill:var(--amber-bg);stroke:var(--amber-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+  </style>
+
+  <rect x="0" y="0" width="680" height="572" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">读路径 · Feed 批量读 + 详情页按需读</text>
+  <text x="640" y="30" text-anchor="end" class="nt" dominant-baseline="central">MGET / pipeline / single-flight</text>
+
+  <rect class="nb" x="40" y="52" width="600" height="128" rx="12"/>
+  <text class="hd" x="56" y="74" dominant-baseline="central">Feed 计数 · getCounts(ids, type)</text>
+  <text class="nt" x="624" y="74" text-anchor="end" dominant-baseline="central">热 0.40ms vs 逐条 7.03ms ｜ 冷 1 SQL vs 20 SQL</text>
+
+  <rect class="bn" x="56" y="92" width="150" height="44" rx="8"/>
+  <text class="bt" x="131" y="114" text-anchor="middle" dominant-baseline="central">MGET 批量取计数</text>
+
+  <line class="arr" x1="208" y1="114" x2="228" y2="114"/>
+
+  <rect class="bn" x="230" y="92" width="180" height="44" rx="8"/>
+  <text class="bt" x="320" y="114" text-anchor="middle" dominant-baseline="central">missing 批量回源</text>
+
+  <line class="arr" x1="412" y1="114" x2="432" y2="114"/>
+
+  <rect class="an" x="434" y="92" width="190" height="44" rx="8"/>
+  <text class="at" x="529" y="114" text-anchor="middle" dominant-baseline="central">initAndIncr(truth, 0)</text>
+
+  <text class="nt" x="56" y="158" dominant-baseline="central">20 个缺失帖只发 1 条 GROUP BY 查真值，再逐个重建（已存在则不覆盖）</text>
+
+  <rect class="nb" x="40" y="196" width="600" height="150" rx="12"/>
+  <text class="hd" x="56" y="218" dominant-baseline="central">Feed 我的状态 · getActionPostIds(ids, type, viewerId)</text>
+  <text class="nt" x="624" y="218" text-anchor="end" dominant-baseline="central">就绪 0 SQL · 未就绪 1 条 SQL 兜底</text>
+
+  <rect class="bn" x="56" y="236" width="200" height="64" rx="8"/>
+  <text class="bt" x="156" y="254" text-anchor="middle" dominant-baseline="central">1 次 pipeline</text>
+  <text class="bs" x="156" y="272" text-anchor="middle" dominant-baseline="central">每帖：EXISTS bm:ready</text>
+  <text class="bs" x="156" y="288" text-anchor="middle" dominant-baseline="central">GETBIT bitmap</text>
+
+  <path class="arr" d="M 256 260 H 280 V 254 H 298"/>
+  <path class="arr" d="M 256 278 H 280 V 312 H 298"/>
+
+  <rect class="bn" x="300" y="232" width="284" height="44" rx="8"/>
+  <text class="bt" x="442" y="254" text-anchor="middle" dominant-baseline="central">ready=true → 直接信 bit，0 SQL</text>
+
+  <rect class="an" x="300" y="286" width="284" height="52" rx="8"/>
+  <text class="at" x="442" y="303" text-anchor="middle" dominant-baseline="central">ready=false → 1 条 SQL 兜底</text>
+  <text class="as" x="442" y="322" text-anchor="middle" dominant-baseline="central">findPostIdsByUserAndType，不重建位图</text>
+
+  <rect class="nb" x="40" y="362" width="600" height="190" rx="12"/>
+  <text class="hd" x="56" y="384" dominant-baseline="central">帖子详情 · getCount / isLiked</text>
+  <text class="nt" x="624" y="384" text-anchor="end" dominant-baseline="central">200 并发回源 200 → 1 条 SQL</text>
+
+  <rect class="bn" x="56" y="402" width="176" height="52" rx="8"/>
+  <text class="bt" x="144" y="420" text-anchor="middle" dominant-baseline="central">getCount：GET 计数键</text>
+  <text class="bs" x="144" y="438" text-anchor="middle" dominant-baseline="central">命中直接返回</text>
+
+  <line class="arr" x1="234" y1="428" x2="258" y2="428"/>
+
+  <rect class="bn" x="260" y="402" width="234" height="52" rx="8"/>
+  <text class="bt" x="377" y="420" text-anchor="middle" dominant-baseline="central">未命中 → single-flight 重建</text>
+  <text class="bs" x="377" y="438" text-anchor="middle" dominant-baseline="central">双重检查 → COUNT → INIT_AND_INCR</text>
+
+  <rect class="bn" x="56" y="470" width="176" height="52" rx="8"/>
+  <text class="bt" x="144" y="488" text-anchor="middle" dominant-baseline="central">isLiked：是否已赞</text>
+  <text class="bs" x="144" y="506" text-anchor="middle" dominant-baseline="central">先查 ready 标记再 GETBIT</text>
+
+  <line class="arr" x1="234" y1="496" x2="258" y2="496"/>
+
+  <rect class="bn" x="260" y="470" width="234" height="52" rx="8"/>
+  <text class="bt" x="377" y="488" text-anchor="middle" dominant-baseline="central">ready 命中 → GETBIT</text>
+  <text class="bs" x="377" y="506" text-anchor="middle" dominant-baseline="central">位图缺失先重建，避免漏判 / 误判</text>
+
+  <text class="nt" x="56" y="540" dominant-baseline="central">single-flight 用尾延迟换 DB 稳定：p99 3.5 → 98.9ms，回源 200 → 1 条 SQL</text>
+</svg>

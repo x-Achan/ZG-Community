@@ -1,0 +1,4 @@
+*.sh text eol=lf
+*.cnf text eol=lf
+*.properties text eol=lf
+Dockerfile text eol=lf

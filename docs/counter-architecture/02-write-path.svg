@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 550" width="680" height="550" role="img" aria-labelledby="t2 d2" style="max-width:100%;height:auto;display:block">
+  <title id="t2">写路径：点赞与取消的全流程</title>
+  <desc id="d2">CounterService.toggle 的六步流程：鉴权定位位图分片、ensureBitmapReady 按需重建、Lua 原子判重、发送 Kafka 事件并失败回滚、写计数键及缺失时带增量重建、返回响应；右侧标注每一步的设计点与实测数据。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--fg:#1f2328;--muted:#667085;--line:#8c959f;
+      --blue-bg:#eef4ff;--blue-bd:#b3c9f0;--blue-fg:#18315b;--blue-sub:#3f5c8a;
+      --amber-bg:#fff7e6;--amber-bd:#ecd192;--amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;
+      --blue-bg:#12233d;--blue-bd:#2e4c78;--blue-fg:#d4e4ff;--blue-sub:#9dbbe3;
+      --amber-bg:#2c2311;--amber-bd:#6b5322;--amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .bt{font-size:14px;font-weight:500;fill:var(--blue-fg)}
+    .bs{font-size:12px;fill:var(--blue-sub)}
+    .at{font-size:14px;font-weight:500;fill:var(--amber-fg)}
+    .as{font-size:12px;fill:var(--amber-sub)}
+    .alp{font-size:11px;font-weight:500;fill:var(--amber-sub)}
+    .al{font-size:11px;fill:var(--amber-fg)}
+    .nt{font-size:11px;fill:var(--muted)}
+    .bn{fill:var(--blue-bg);stroke:var(--blue-bd);stroke-width:1}
+    .an{fill:var(--amber-bg);stroke:var(--amber-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+  </style>
+
+  <rect x="0" y="0" width="680" height="550" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">写路径 · CounterService.toggle（点赞 / 取消）</text>
+  <text x="640" y="30" text-anchor="end" class="nt" dominant-baseline="central">同步判重 + 计数 → 事件异步落库</text>
+
+  <rect class="bn" x="40" y="56" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="77" dominant-baseline="central">① 鉴权，定位用户位图分片</text>
+  <text class="bs" x="56" y="99" dominant-baseline="central">JWT → userId；chunk = uid / 32768，bit = uid % 32768</text>
+
+  <line class="arr" x1="220" y1="121" x2="220" y2="136"/>
+
+  <rect class="bn" x="40" y="138" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="159" dominant-baseline="central">② ensureBitmapReady：位图丢了先重建</text>
+  <text class="bs" x="56" y="177" dominant-baseline="central">bm:ready 命中 → 直接放行</text>
+  <text class="bs" x="56" y="193" dominant-baseline="central">否则分段锁 single-flight 查 uid → pipeline 重建 → 写 ready</text>
+
+  <line class="arr" x1="220" y1="203" x2="220" y2="218"/>
+
+  <rect class="bn" x="40" y="220" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="241" dominant-baseline="central">③ Lua TOGGLE_BIT：原子判重</text>
+  <text class="bs" x="56" y="259" dominant-baseline="central">GETBIT == want → 返回 0，changed=false 直接回当前计数</text>
+  <text class="bs" x="56" y="275" dominant-baseline="central">否则 SETBIT + PEXPIRE(30 天 + 抖动) → 返回 1，继续</text>
+
+  <line class="arr" x1="220" y1="285" x2="220" y2="300"/>
+
+  <rect class="bn" x="40" y="302" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="323" dominant-baseline="central">④ 发 Kafka 事件，失败回滚位图</text>
+  <text class="bs" x="56" y="341" dominant-baseline="central">key = eid:uid，6 分区有序；acks=all，等 ack 最多 5s</text>
+  <text class="bs" x="56" y="357" dominant-baseline="central">抛异常 → 反向 TOGGLE_BIT 回滚位图 → 抛“请重试”</text>
+
+  <line class="arr" x1="220" y1="367" x2="220" y2="382"/>
+
+  <rect class="bn" x="40" y="384" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="405" dominant-baseline="central">⑤ 写计数：INCR_IF_EXISTS / 缺失时带增量重建</text>
+  <text class="bs" x="56" y="423" dominant-baseline="central">存在 → INCRBY ±1（&lt;0 归零）；不存在 → 返回 -1</text>
+  <text class="bs" x="56" y="439" dominant-baseline="central">查 MySQL 真值 → INIT_AND_INCR 初始化并叠加本次 delta</text>
+
+  <line class="arr" x1="220" y1="449" x2="220" y2="464"/>
+
+  <rect class="bn" x="40" y="466" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="487" dominant-baseline="central">⑥ 返回 CounterActionResponse</text>
+  <text class="bs" x="56" y="509" dominant-baseline="central">{type, active, count, changed} 前端直接覆盖，无需再查</text>
+
+  <rect class="an" x="424" y="56" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="69" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="85" dominant-baseline="central">写请求只写 Redis + Kafka，</text>
+  <text class="al" x="440" y="99" dominant-baseline="central">明细异步落库；热点行锁等待</text>
+  <text class="al" x="440" y="113" dominant-baseline="central">从 199 降到 0（B1 实测）</text>
+
+  <rect class="an" x="424" y="138" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="151" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="167" dominant-baseline="central">ready 标记保证“存在即完整”：</text>
+  <text class="al" x="440" y="181" dominant-baseline="central">重启或过期后按需重建位图，</text>
+  <text class="al" x="440" y="195" dominant-baseline="central">避免把丢失误判成“未赞”</text>
+
+  <rect class="an" x="424" y="220" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="233" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="249" dominant-baseline="central">GETBIT + SETBIT 在同一 Lua 内，</text>
+  <text class="al" x="440" y="263" dominant-baseline="central">原子判重：100 并发只放行 1 次</text>
+  <text class="al" x="440" y="277" dominant-baseline="central">旧逻辑先查再插中位多计 52 次</text>
+
+  <rect class="an" x="424" y="302" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="315" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="331" dominant-baseline="central">同步等 ack 换失败可回滚位图；</text>
+  <text class="al" x="440" y="345" dominant-baseline="central">代价是接口 p99 没降（660→728</text>
+  <text class="al" x="440" y="359" dominant-baseline="central">ms），真实收益在 DB 行锁 499→0</text>
+
+  <rect class="an" x="424" y="384" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="397" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="413" dominant-baseline="central">INIT_AND_INCR 先放真值再叠增量</text>
+  <text class="al" x="440" y="427" dominant-baseline="central">避免重建覆盖并发；TTL 抖动</text>
+  <text class="al" x="440" y="441" dominant-baseline="central">7200 + rand(0..1200)s 打散过期</text>
+
+  <rect class="an" x="424" y="466" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="479" dominant-baseline="central">已知缺口</text>
+  <text class="al" x="440" y="495" dominant-baseline="central">P1：计数键冷 + 在途事件已</text>
+  <text class="al" x="440" y="509" dominant-baseline="central">先落库时，真值已含本次 +1，</text>
+  <text class="al" x="440" y="523" dominant-baseline="central">会多计 1；对账 1000 容忍内不修</text>
+</svg>
