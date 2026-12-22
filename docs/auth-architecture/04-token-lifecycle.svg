@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 592" width="680" height="592" role="img" aria-labelledby="t4 d4" style="max-width:100%;height:auto;display:block">
+  <title id="t4">令牌生命周期：业务鉴权、刷新轮换、登出与改密撤销</title>
+  <desc id="d4">业务请求经 SecurityFilterChain 与 JwtDecoder 公钥验签后由 Controller 提取 uid；refresh 接口校验白名单、撤销旧 jti 并签发新对；logout 撤销单个 refresh；重置密码校验验证码、BCrypt 更新密码后 revokeAll 撤销该用户全部 refresh。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--panel:#f6f8fa;--fg:#1f2328;--muted:#667085;--line:#8c959f;--border:#d0d7de;
+      --blue-bg:#eef4ff;--blue-bd:#b3c9f0;--blue-fg:#18315b;--blue-sub:#3f5c8a;
+      --amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--panel:#161b22;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;--border:#30363d;
+      --blue-bg:#12233d;--blue-bd:#2e4c78;--blue-fg:#d4e4ff;--blue-sub:#9dbbe3;
+      --amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .hd{font-size:13px;font-weight:500;fill:var(--fg)}
+    .bt{font-size:14px;font-weight:500;fill:var(--blue-fg)}
+    .bs{font-size:12px;fill:var(--blue-sub)}
+    .bs11{font-size:11px;fill:var(--blue-sub)}
+    .wn{font-size:11px;fill:var(--amber-sub)}
+    .nt{font-size:11px;fill:var(--muted)}
+    .nb{fill:var(--panel);stroke:var(--border);stroke-width:1}
+    .bn{fill:var(--blue-bg);stroke:var(--blue-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+  </style>
+
+  <rect x="0" y="0" width="680" height="592" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">令牌生命周期 · 业务鉴权 / 刷新轮换 / 登出 / 改密撤销</text>
+
+  <rect class="nb" x="40" y="52" width="600" height="140" rx="12"/>
+  <text class="hd" x="56" y="74" dominant-baseline="central">① 业务请求鉴权 · 每个受保护接口都走这条链</text>
+
+  <rect class="bn" x="56" y="90" width="176" height="56" rx="8"/>
+  <text class="bt" x="144" y="110" text-anchor="middle" dominant-baseline="central">SecurityFilterChain</text>
+  <text class="bs" x="144" y="128" text-anchor="middle" dominant-baseline="central">stateless · 无 Session</text>
+
+  <line class="arr" x1="236" y1="118" x2="248" y2="118"/>
+
+  <rect class="bn" x="252" y="90" width="176" height="56" rx="8"/>
+  <text class="bt" x="340" y="110" text-anchor="middle" dominant-baseline="central">JwtDecoder 验签</text>
+  <text class="bs" x="340" y="128" text-anchor="middle" dominant-baseline="central">public.pem · 校验 exp</text>
+
+  <line class="arr" x1="432" y1="118" x2="444" y2="118"/>
+
+  <rect class="bn" x="448" y="90" width="176" height="56" rx="8"/>
+  <text class="bt" x="536" y="110" text-anchor="middle" dominant-baseline="central">Controller 取 uid</text>
+  <text class="bs" x="536" y="128" text-anchor="middle" dominant-baseline="central">注入 Jwt → 取 uid claim</text>
+
+  <text class="wn" x="56" y="170" dominant-baseline="central">已知缺口：只验签名与过期，未校验 token_type=access → 7 天有效的 refresh JWT 也可当 Bearer</text>
+
+  <rect class="nb" x="40" y="208" width="600" height="150" rx="12"/>
+  <text class="hd" x="56" y="230" dominant-baseline="central">② 刷新令牌轮换 · POST /token/refresh</text>
+
+  <rect class="bn" x="56" y="246" width="176" height="64" rx="8"/>
+  <text class="bt" x="144" y="264" text-anchor="middle" dominant-baseline="central">解码 + 查白名单</text>
+  <text class="bs" x="144" y="282" text-anchor="middle" dominant-baseline="central">token_type 必须是 refresh</text>
+  <text class="bs" x="144" y="298" text-anchor="middle" dominant-baseline="central">查 auth:rt:{uid}:{jti}</text>
+
+  <line class="arr" x1="236" y1="278" x2="248" y2="278"/>
+
+  <rect class="bn" x="252" y="246" width="176" height="64" rx="8"/>
+  <text class="bt" x="340" y="264" text-anchor="middle" dominant-baseline="central">撤销旧 refresh</text>
+  <text class="bs" x="340" y="282" text-anchor="middle" dominant-baseline="central">revokeToken 旧 jti</text>
+  <text class="bs" x="340" y="298" text-anchor="middle" dominant-baseline="central">旧令牌立即不可用</text>
+
+  <line class="arr" x1="432" y1="278" x2="444" y2="278"/>
+
+  <rect class="bn" x="448" y="246" width="176" height="64" rx="8"/>
+  <text class="bt" x="536" y="264" text-anchor="middle" dominant-baseline="central">签发新对 + 存白名单</text>
+  <text class="bs" x="536" y="282" text-anchor="middle" dominant-baseline="central">issueTokenPair(user)</text>
+  <text class="bs" x="536" y="298" text-anchor="middle" dominant-baseline="central">写入新 jti，TTL 7d</text>
+
+  <text class="nt" x="56" y="326" dominant-baseline="central">一次一换：旧 refresh 重放 → 白名单无记录 → 拒绝；</text>
+  <text class="nt" x="56" y="342" dominant-baseline="central">已知缺口：校验与撤销两步非原子，并发刷新可换出多对令牌</text>
+
+  <rect class="nb" x="40" y="374" width="600" height="198" rx="12"/>
+  <text class="hd" x="56" y="396" dominant-baseline="central">③ 登出 / 重置密码：撤销会话</text>
+
+  <rect class="bn" x="56" y="412" width="170" height="56" rx="8"/>
+  <text class="bt" x="141" y="430" text-anchor="middle" dominant-baseline="central">logout：解码 refresh</text>
+  <text class="bs" x="141" y="448" text-anchor="middle" dominant-baseline="central">type 必须是 refresh</text>
+
+  <line class="arr" x1="228" y1="440" x2="248" y2="440"/>
+
+  <rect class="bn" x="252" y="412" width="170" height="56" rx="8"/>
+  <text class="bt" x="337" y="430" text-anchor="middle" dominant-baseline="central">撤销单个 refresh</text>
+  <text class="bs11" x="337" y="448" text-anchor="middle" dominant-baseline="central">DEL auth:rt:{uid}:{jti}</text>
+
+  <line class="arr" x1="424" y1="440" x2="444" y2="440"/>
+
+  <rect class="bn" x="448" y="412" width="176" height="56" rx="8"/>
+  <text class="bt" x="536" y="430" text-anchor="middle" dominant-baseline="central">refresh 失效</text>
+  <text class="bs" x="536" y="448" text-anchor="middle" dominant-baseline="central">access 最多再活 15m</text>
+
+  <rect class="bn" x="56" y="484" width="150" height="64" rx="8"/>
+  <text class="bt" x="131" y="502" text-anchor="middle" dominant-baseline="central">reset：校验</text>
+  <text class="bs" x="131" y="520" text-anchor="middle" dominant-baseline="central">新密码 min 8</text>
+  <text class="bs" x="131" y="535" text-anchor="middle" dominant-baseline="central">字母 + 数字</text>
+
+  <line class="arr" x1="208" y1="516" x2="226" y2="516"/>
+
+  <rect class="bn" x="230" y="484" width="170" height="64" rx="8"/>
+  <text class="bt" x="315" y="502" text-anchor="middle" dominant-baseline="central">verify + 改密</text>
+  <text class="bs" x="315" y="520" text-anchor="middle" dominant-baseline="central">RESET 场景验证码</text>
+  <text class="bs" x="315" y="535" text-anchor="middle" dominant-baseline="central">BCrypt 写入新密码哈希</text>
+
+  <line class="arr" x1="402" y1="516" x2="420" y2="516"/>
+
+  <rect class="bn" x="424" y="484" width="200" height="64" rx="8"/>
+  <text class="bt" x="524" y="502" text-anchor="middle" dominant-baseline="central">revokeAll(userId)</text>
+  <text class="bs11" x="524" y="520" text-anchor="middle" dominant-baseline="central">KEYS auth:rt:{uid}:* → DEL</text>
+  <text class="bs" x="524" y="535" text-anchor="middle" dominant-baseline="central">所有设备 refresh 失效</text>
+
+  <text class="nt" x="56" y="562" dominant-baseline="central">改密必须重新走 RESET 验证码；改密后旧密码失效、全部 refresh 撤销，access 最多再活 15m</text>
+</svg>

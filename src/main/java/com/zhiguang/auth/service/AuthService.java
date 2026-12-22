@@ -2,6 +2,7 @@ package com.zhiguang.auth.service;
 
 import com.zhiguang.auth.api.dto.*;
 import com.zhiguang.auth.config.AuthProperties;
+import com.zhiguang.auth.security.LoginAttemptStore;
 import com.zhiguang.auth.verification.IdentifierType;
 import com.zhiguang.auth.verification.VerificationCodeStatus;
 import com.zhiguang.auth.verification.VerificationScene;
@@ -13,6 +14,7 @@ import com.zhiguang.auth.verification.*;
 import com.zhiguang.user.domain.User;
 import com.zhiguang.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 
 
 /**
@@ -48,6 +51,7 @@ public class AuthService {
     private final RedisRefreshTokenStore refreshTokenStore;
     private final AuthProperties properties;
     private final VerificationService verificationService;
+    private final LoginAttemptStore loginAttemptStore;
 
     // 发送验证码
     public SendCodeResponse sendCode(SendCodeRequest request) {
@@ -56,8 +60,8 @@ public class AuthService {
         String normalized = normalizeIdentifier(request.identifierType(), request.identifier());
         boolean isExist = identifierExists(request.identifierType(), normalized);
         // 登录/充值密码时，用户是否存在
-        if (request.scene() == VerificationScene.LOGIN
-                || request.scene() == VerificationScene.RESET_PASSWORD
+        if ((request.scene() == VerificationScene.LOGIN
+                || request.scene() == VerificationScene.RESET_PASSWORD)
                 && !isExist) {
             throw new RuntimeException("用户不存在");
         }
@@ -74,6 +78,7 @@ public class AuthService {
         if (!request.agreeTerms()) throw new RuntimeException("没有同意服务条款");
         validateIdentifier(request.identifierType(), request.identifier());
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
+        // 预检查数据库用户是否存在
         if (identifierExists(request.identifierType(), identifier)) throw new RuntimeException("用户已经注册过了");
         // 验证验证码是否正确
         VerificationCheckResult result = verificationService.verify(VerificationScene.REGISTER, identifier, request.code());
@@ -96,7 +101,13 @@ public class AuthService {
             user.setPasswordHash(passwordEncoder.encode(request.password().trim()));
         }
         // insert user,添加到数据库后，user才会有userId
-        User userStored = userService.createUser(user);
+        // 预检查不是原子的：并发注册时由数据库唯一键兜底，撞键也算“已注册”而不是 500
+        User userStored;
+        try {
+            userStored = userService.createUser(user);
+        } catch (DuplicateKeyException ex) {
+            throw new RuntimeException("用户已经注册过了");
+        }
         // 注册即登录，生成tokenPair,将refreshtoken存入redis中
         TokenPair tokenPair = jwtService.issueTokenPair(userStored);
         Duration ttl = Duration.between(Instant.now(), tokenPair.refreshTokenExpiresAt());
@@ -114,17 +125,21 @@ public class AuthService {
         // 2. 根据手机号 / 邮箱查询用户
         Optional<User> userOptional = findUserByIdentifier(request.identifierType(), identifier);
         // 3. 判断用户是否存在
-        if (userOptional.isEmpty()) {
-            throw new RuntimeException("账号不存在");
-        }
+        if (userOptional.isEmpty()) throw new RuntimeException("账号不存在");
         User user = userOptional.get();
         // 4. 分支认证
         if (StringUtils.hasText(request.password())) {
+            // 先原子占坑再验密：被拒时直接返回，不再执行 BCrypt（防撞库 + 防 CPU 打满）
+            if (!loginAttemptStore.tryAcquire(request.identifierType(), identifier)) {
+                throw new RuntimeException("登录失败次数过多，请稍后重试或使用验证码登录");
+            }
             if (!StringUtils.hasText(user.getPasswordHash())
                     // 验证密码和hash值是否匹配
                     || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
                 throw new RuntimeException("账号或密码错误");
             }
+            // 登录成功清零计数
+            loginAttemptStore.clear(request.identifierType(), identifier);
         }else if(StringUtils.hasText(request.code())){
             // 验证验证码登录成功，否则报错
             ensureVerificationSuccess(verificationService.verify(VerificationScene.LOGIN, identifier, request.code()));

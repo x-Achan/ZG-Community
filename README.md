@@ -12,6 +12,7 @@ Java 17 + Spring Boot 3.4.1，MySQL / Redis / Kafka / Canal 四件套，Caffeine
 - [功能一览](#功能一览)
 - [技术栈](#技术栈)
 - [高并发设计](#高并发设计)
+- [架构图与测试报告](#架构图与测试报告)
 - [环境启动](#环境启动)
 - [仓库结构](#仓库结构)
 - [接口速查](#接口速查)
@@ -23,7 +24,7 @@ Java 17 + Spring Boot 3.4.1，MySQL / Redis / Kafka / Canal 四件套，Caffeine
 
 | 模块 | 能力 |
 |---|---|
-| **认证 `auth`** | 手机号/邮箱验证码注册登录、密码登录、`access(15m) + refresh(7d)` 双令牌、刷新、登出、重置密码、`GET /me` |
+| **认证 `auth`** | 手机号/邮箱验证码注册登录、密码登录（15 分钟 5 次失败限流）、`access(15m) + refresh(7d)` 双令牌、刷新、登出、重置密码、`GET /me` |
 | **知识帖 `knowpost`** | 草稿创建 → 内容确认（对象存储直传后回填）→ 编辑/置顶/可见性/删除、帖子详情、热榜 |
 | **Feed `feed`** | 关注流（推拉结合 + 收件箱 ZSet）、我的帖子、作者主页、热门/公共候选池；游标分页（无 offset） |
 | **计数 `counter`** | 点赞、收藏；Redis 侧同步计数 + Kafka 异步明细落库 + 定时对账校准 |
@@ -88,6 +89,48 @@ Java 17 + Spring Boot 3.4.1，MySQL / Redis / Kafka / Canal 四件套，Caffeine
 ### 5. 热榜
 
 `score = interaction / (ageHours + 2)^1.5` —— 交互量做分子、时间做 1.5 次幂衰减，写进 Redis ZSet；按事件增量更新，不扫全表。
+
+### 6. 认证：登录限流先占坑、发码先预检、注册唯一键兜底
+
+- **密码登录限流**：`LoginAttemptStore` 用 Lua 把"读计数 → 判断 → INCR → 首次设 TTL"做成原子，**先占坑再 BCrypt**，固定窗口 15 分钟最多 5 次，登录成功清零。50 并发错密实测：进入 BCrypt 从 50/50 降到 **5/50**，其余 45 个在 Lua 层被直接拒（≈2.5 ms，对比一次 BCrypt ≈220 ms CPU）；反例"先 GET 判断再 INCR"在并发下 50/50 全放行 —— 所以占坑必须原子。
+- **发码顺序**：`checkDailyLimit`（只读 GET 预检）→ `enforceSendInterval`（`SETNX` 抢 60s 冷却闸门）→ `incrementDailyCount`（真正发送前才 `INCR` 扣日额度）→ `saveCode` → `sendCode`。旧顺序先占冷却、先扣额度，第 11 次被日限拒绝时计数会变成 11 且占住 60s 冷却，后续重试只能看到"发送太频繁"。改后第 11 次**零副作用**（计数保持 10、不占冷却、不写验证码）；日限已满时 50 并发 50/50 都看到"超过每日上限"。并发不超发靠 `SETNX` 原子闸门，不靠只读预检。
+- **注册并发兜底**：`identifierExists` 预检查与写库非原子，最后防线是 `uk_identifier` 唯一键；捕获 `DuplicateKeyException` 转成"用户已经注册过了"。50 并发注册同一账号：裸抛 DB 异常 49 → **0**，仍只落 1 行用户、1 个 refresh token。
+- **双令牌**：`access(15m)` 无状态验签，`refresh(7d)` 存 Redis 白名单并轮换；登出撤销单个 refresh，重置密码 `revokeAll` 全部撤销。
+
+---
+
+## 架构图与测试报告
+
+`docs/` 下按模块放了两套全链路架构图和两份"改前 vs 改后"对照测试报告：每个设计点都能在图上找到对应代码位置，在报告里找到实测数字与代价。
+
+### 架构图
+
+直接用浏览器打开各模块的 `index.html` 可看图文总览；SVG 是独立文件，可直接嵌入 Markdown / 飞书 / PPT（自带浅/深色配色）。图里的类名、方法名、Redis key 与代码一致。
+
+| 模块 | 入口 | 单图（SVG） |
+|---|---|---|
+| 认证 `auth` | [`docs/auth-architecture/index.html`](docs/auth-architecture/index.html) | [全链路总览](docs/auth-architecture/01-overview.svg) · [发码六步](docs/auth-architecture/02-send-code.svg) · [注册 / 登录](docs/auth-architecture/03-register-login.svg) · [令牌生命周期](docs/auth-architecture/04-token-lifecycle.svg) |
+| 计数 `counter` | [`docs/counter-architecture/index.html`](docs/counter-architecture/index.html) | [全链路总览](docs/counter-architecture/01-overview.svg) · [写路径](docs/counter-architecture/02-write-path.svg) · [读路径](docs/counter-architecture/03-read-path.svg) · [异步落库与对账](docs/counter-architecture/04-async-reconcile.svg) |
+
+![认证模块全链路总览](docs/auth-architecture/01-overview.svg)
+
+![计数模块全链路总览](docs/counter-architecture/01-overview.svg)
+
+### 测试报告
+
+| 报告 | 结论摘要 |
+|---|---|
+| [`auth-test-report.md`](docs/test-results/auth-test-report.md) | 2026-12-22 · 3 场景 / 5 用例 5/5 通过：登录限流 BCrypt 调用 50→5、注册并发异常泄漏 49→0、第 11 次发码计数 11→10 且不占冷却；同时列出 5 项未修问题（`verify` 非原子、业务异常未走 `BusinessException`、`revokeAll` 扫全库等） |
+| [`counter-test-report.md`](docs/test-results/counter-test-report.md) | 2026-12-21 · 6 个设计点对照：判重并发多计 52→0、热点行锁等待 499→0、明细 INSERT 500→3 条、缓存回源 200→1 次 SQL、对账单轮 200 帖 1 条 SQL / 372 ms；并如实记录 3 个取舍与 1 个未修的冷缓存竞态 |
+
+压测代码在 `src/test/java/com/zhiguang/*/bench/`，`*Bench` 命名不随 `mvn test` 默认执行；需本地 MySQL / Redis（counter 另需 Kafka）：
+
+```bash
+mvn -Dtest='com.zhiguang.auth.bench.*Bench' test      # auth：A 登录限流 / B 注册并发 / C 发码顺序
+mvn -Dtest='com.zhiguang.counter.bench.*Bench' test   # counter：A 判重 / B 热点 / C 读路径 / D 自愈
+```
+
+踩坑复盘与方案笔记在 [`docs/experience/`](docs/experience/)：[发码顺序副作用复盘](docs/experience/auth-send-code-case.md)、[auth 测试方案](docs/experience/auth-bench-plan.md)、[Redis 踩坑](docs/experience/redis-pitfalls.md)、[限流实现](docs/experience/redis-rate-limit.md)。
 
 ---
 
@@ -193,6 +236,10 @@ mvn test
 # 关注两个特殊用例：
 #   CounterBenchmarkTest      —— 热行点赞压测（输出 avg / p99）
 #   CounterReconcileDeltaTest —— 对账期间并发点赞不被覆盖
+
+# 场景压测（*Bench 不随 mvn test 默认执行，需本地中间件）
+mvn -Dtest='com.zhiguang.counter.bench.*Bench' test
+mvn -Dtest='com.zhiguang.auth.bench.*Bench' test
 ```
 
 ---
@@ -212,8 +259,10 @@ ZG-Community/
 │   ├── schema.sql               # 全部建表 + 唯一索引
 │   └── feed_v1.sql              # Feed 游标分页复合索引
 ├── docs/
-│   ├── experience/              # Redis 踩坑与限流实现笔记
-│   └── test-results/            # 认证 / 计数压测报告
+│   ├── auth-architecture/       # 认证全链路架构图（index.html + 4 张 SVG）
+│   ├── counter-architecture/    # 计数全链路架构图（index.html + 4 张 SVG）
+│   ├── experience/              # 踩坑复盘与测试方案笔记
+│   └── test-results/            # auth / counter 对照测试报告
 └── src/
     ├── main/java/com/zhiguang/
     │   ├── ZhiguangApplication.java
@@ -231,7 +280,7 @@ ZG-Community/
     │   ├── application.yaml     # 数据源/Redis/Kafka/鉴权/OSS/计数与关系参数
     │   ├── mapper/*.xml         # MyBatis XML（KnowPost / LikeRecord / Relation / User / Outbox）
     │   └── keys/{private,public}.pem  # 开发用 JWT 密钥对
-    └── test/java/com/zhiguang/  # 压测与对账回归用例
+    └── test/java/com/zhiguang/  # 压测与对账回归用例（auth/bench、counter/bench 场景压测）
 ```
 
 分层约定：每个业务包都是 `api`（Controller + DTO）/ `service`（接口 + `impl`）/ `mapper`（Mapper + XML）/ `model` 或 `schema`（实体、Redis 键名）/ `event`、`task`、`cache`（异步与缓存横切）。
@@ -267,4 +316,5 @@ ZG-Community/
 
 - 关注流支持"大 V 拉模式"自动降级（当前靠收件箱 `trim` 上限保护）
 - 计数明细冷热分离（按 `create_time` 归档历史 `like_record`）
-- 补充 OpenAPI 文档与压测脚本（当前压测在 `CounterBenchmarkTest` 内）
+- 认证：`verify` 改 Lua 原子校验、业务异常统一走 `BusinessException`、`revokeAll` 改 `SCAN`
+- 补充 OpenAPI 文档

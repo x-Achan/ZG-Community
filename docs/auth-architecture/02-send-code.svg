@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 550" width="680" height="550" role="img" aria-labelledby="t2 d2" style="max-width:100%;height:auto;display:block">
+  <title id="t2">验证码发送链路：send-code</title>
+  <desc id="d2">AuthService.sendCode 的六步流程：参数与格式校验、账号存在性检查、只读日限预检、SET NX EX 冷却闸门、扣日额度并存码投递、返回 SendCodeResponse；右侧标注设计点、C1 / C2 实测与已知缺口。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--fg:#1f2328;--muted:#667085;--line:#8c959f;
+      --blue-bg:#eef4ff;--blue-bd:#b3c9f0;--blue-fg:#18315b;--blue-sub:#3f5c8a;
+      --amber-bg:#fff7e6;--amber-bd:#ecd192;--amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;
+      --blue-bg:#12233d;--blue-bd:#2e4c78;--blue-fg:#d4e4ff;--blue-sub:#9dbbe3;
+      --amber-bg:#2c2311;--amber-bd:#6b5322;--amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .bt{font-size:14px;font-weight:500;fill:var(--blue-fg)}
+    .bs{font-size:12px;fill:var(--blue-sub)}
+    .alp{font-size:11px;font-weight:500;fill:var(--amber-sub)}
+    .al{font-size:11px;fill:var(--amber-fg)}
+    .nt{font-size:11px;fill:var(--muted)}
+    .bn{fill:var(--blue-bg);stroke:var(--blue-bd);stroke-width:1}
+    .an{fill:var(--amber-bg);stroke:var(--amber-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+  </style>
+
+  <rect x="0" y="0" width="680" height="550" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">发码链路 · POST /api/v1/auth/send-code</text>
+  <text x="640" y="30" text-anchor="end" class="nt" dominant-baseline="central">日限预检 → 冷却闸门 → 扣额度 → 存码 → 投递</text>
+
+  <rect class="bn" x="40" y="56" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="77" dominant-baseline="central">① 参数与格式校验</text>
+  <text class="bs" x="56" y="99" dominant-baseline="central">scene / identifierType 必填；校验手机号、邮箱格式并标准化</text>
+
+  <line class="arr" x1="220" y1="121" x2="220" y2="136"/>
+
+  <rect class="bn" x="40" y="138" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="159" dominant-baseline="central">② 账号存在性检查（AuthService）</text>
+  <text class="bs" x="56" y="177" dominant-baseline="central">REGISTER：要求账号不存在；LOGIN / RESET：要求已存在</text>
+  <text class="bs" x="56" y="193" dominant-baseline="central">不满足 → 直接拒绝，不发码也不写 Redis</text>
+
+  <line class="arr" x1="220" y1="203" x2="220" y2="218"/>
+
+  <rect class="bn" x="40" y="220" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="241" dominant-baseline="central">③ 每日限额预检（只读，零副作用）</text>
+  <text class="bs" x="56" y="259" dominant-baseline="central">GET auth:code:count:{scene}:{id}:{yyyyMMdd} ≥ 10</text>
+  <text class="bs" x="56" y="275" dominant-baseline="central">→ “超过每日上限”，不占冷却、不扣额度、不写验证码</text>
+
+  <line class="arr" x1="220" y1="285" x2="220" y2="300"/>
+
+  <rect class="bn" x="40" y="302" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="323" dominant-baseline="central">④ 冷却闸门：SET NX EX 60s（L1）</text>
+  <text class="bs" x="56" y="341" dominant-baseline="central">auth:code:last:{scene}:{id} = 1，60s 内只能发一次</text>
+  <text class="bs" x="56" y="357" dominant-baseline="central">抢不到 → “发送太频繁，请稍后重试”</text>
+
+  <line class="arr" x1="220" y1="367" x2="220" y2="382"/>
+
+  <rect class="bn" x="40" y="384" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="405" dominant-baseline="central">⑤ 扣日额度 → 存码 → 投递</text>
+  <text class="bs" x="56" y="423" dominant-baseline="central">INCR（首次设 1 天 TTL）→ HSET code/maxAttempts/attempts=0</text>
+  <text class="bs" x="56" y="439" dominant-baseline="central">EXPIRE 5min → CodeSender（当前只打日志）</text>
+
+  <line class="arr" x1="220" y1="449" x2="220" y2="464"/>
+
+  <rect class="bn" x="40" y="466" width="360" height="64" rx="8"/>
+  <text class="bt" x="56" y="487" dominant-baseline="central">⑥ 返回 SendCodeResponse</text>
+  <text class="bs" x="56" y="509" dominant-baseline="central">{identifier, scene, expireSeconds=300}，前端开始倒计时</text>
+
+  <rect class="an" x="424" y="56" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="69" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="85" dominant-baseline="central">格式与标准化在业务之前：</text>
+  <text class="al" x="440" y="99" dominant-baseline="central">手机号 ^1\d{10}$，邮箱统一小写</text>
+  <text class="al" x="440" y="113" dominant-baseline="central">再拿标准值查库与写 key</text>
+
+  <rect class="an" x="424" y="138" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="151" dominant-baseline="central">取舍</text>
+  <text class="al" x="440" y="167" dominant-baseline="central">先判账号是否存在：注册防重</text>
+  <text class="al" x="440" y="181" dominant-baseline="central">复，登录/改密防给不存在账号</text>
+  <text class="al" x="440" y="195" dominant-baseline="central">发码；副作用是账号枚举面</text>
+
+  <rect class="an" x="424" y="220" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="233" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="249" dominant-baseline="central">只读预检：只负责早拒绝、零</text>
+  <text class="al" x="440" y="263" dominant-baseline="central">副作用；并发不变量由 ④ 的</text>
+  <text class="al" x="440" y="277" dominant-baseline="central">SETNX 闸门保证（不靠预检）</text>
+
+  <rect class="an" x="424" y="302" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="315" dominant-baseline="central">设计点</text>
+  <text class="al" x="440" y="331" dominant-baseline="central">冷却 = 一条 SET NX EX 原子</text>
+  <text class="al" x="440" y="345" dominant-baseline="central">占位；旧顺序先占冷却再查日</text>
+  <text class="al" x="440" y="359" dominant-baseline="central">限，超限会误报“发送太频繁”</text>
+
+  <rect class="an" x="424" y="384" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="397" dominant-baseline="central">实测（C1 / C2）</text>
+  <text class="al" x="440" y="413" dominant-baseline="central">第 11 次发码：改后计数 10、无</text>
+  <text class="al" x="440" y="427" dominant-baseline="central">冷却、sender 0 次；日限已满 50</text>
+  <text class="al" x="440" y="441" dominant-baseline="central">并发 50/50 报真实原因（旧 1+49）</text>
+
+  <rect class="an" x="424" y="466" width="216" height="68" rx="8"/>
+  <text class="alp" x="440" y="479" dominant-baseline="central">已知缺口</text>
+  <text class="al" x="440" y="495" dominant-baseline="central">INCR + EXPIRE、saveCode 4 条</text>
+  <text class="al" x="440" y="509" dominant-baseline="central">命令均非原子；sender 失败不</text>
+  <text class="al" x="440" y="523" dominant-baseline="central">回滚冷却与额度；错误仍归 500</text>
+</svg>

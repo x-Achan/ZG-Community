@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 600" width="680" height="600" role="img" aria-labelledby="t1 d1" style="max-width:100%;height:auto;display:block">
+  <title id="t1">认证模块全链路总览</title>
+  <desc id="d1">注册登录改密、续期登出、访问业务接口三条用户路径，经 AuthController、AuthService、SecurityFilterChain，落到 VerificationService、LoginAttemptStore、RedisRefreshTokenStore、JwtService 四个组件，以及 Redis、MySQL users 表与 RSA 密钥对。</desc>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    :root{--bg:#ffffff;--panel:#f6f8fa;--fg:#1f2328;--muted:#667085;--line:#8c959f;--border:#d0d7de;
+      --blue-bg:#eef4ff;--blue-bd:#b3c9f0;--blue-fg:#18315b;--blue-sub:#3f5c8a;
+      --amber-bg:#fff7e6;--amber-bd:#ecd192;--amber-fg:#5a3d05;--amber-sub:#7a5b18;
+      --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+    @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--panel:#161b22;--fg:#e6edf3;--muted:#8b949e;--line:#6e7681;--border:#30363d;
+      --blue-bg:#12233d;--blue-bd:#2e4c78;--blue-fg:#d4e4ff;--blue-sub:#9dbbe3;
+      --amber-bg:#2c2311;--amber-bd:#6b5322;--amber-fg:#ffe3ab;--amber-sub:#d9bd84}}
+    svg{font-family:var(--sans)}
+    .tt{font-size:14px;font-weight:500;fill:var(--fg)}
+    .ts{font-size:12px;fill:var(--muted)}
+    .bt{font-size:14px;font-weight:500;fill:var(--blue-fg)}
+    .bt13{font-size:13px;font-weight:500;fill:var(--blue-fg)}
+    .bt12{font-size:12px;font-weight:500;fill:var(--blue-fg)}
+    .bt11{font-size:11px;font-weight:500;fill:var(--blue-fg)}
+    .bs{font-size:12px;fill:var(--blue-sub)}
+    .ds{font-size:10.5px;fill:var(--blue-sub)}
+    .dm{font-family:var(--mono);font-size:10px;fill:var(--blue-sub)}
+    .nl{font-size:11px;fill:var(--muted)}
+    .mn{font-family:var(--mono);font-size:10.5px;fill:var(--muted)}
+    .nt{font-size:11px;fill:var(--muted)}
+    .nb{fill:var(--panel);stroke:var(--border);stroke-width:1}
+    .bn{fill:var(--blue-bg);stroke:var(--blue-bd);stroke-width:1}
+    .arr{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrowhead)}
+    .ln{fill:none;stroke:var(--line);stroke-width:1.5}
+  </style>
+
+  <rect x="0" y="0" width="680" height="600" fill="var(--bg)"/>
+
+  <text x="40" y="30" font-size="15" font-weight="500" fill="var(--fg)" dominant-baseline="central">认证模块 · 全链路总览</text>
+  <text x="640" y="30" text-anchor="end" class="nt" dominant-baseline="central">验证码 → 双令牌 → 无状态鉴权 → 轮换 / 撤销</text>
+
+  <rect class="nb" x="40" y="64" width="184" height="52" rx="8"/>
+  <text class="tt" x="132" y="83" text-anchor="middle" dominant-baseline="central">注册 / 登录 / 改密</text>
+  <text class="ts" x="132" y="102" text-anchor="middle" dominant-baseline="central">验证码或密码 · 重置密码</text>
+
+  <rect class="nb" x="248" y="64" width="184" height="52" rx="8"/>
+  <text class="tt" x="340" y="83" text-anchor="middle" dominant-baseline="central">续期 / 登出</text>
+  <text class="ts" x="340" y="102" text-anchor="middle" dominant-baseline="central">refresh 轮换 · 撤销白名单</text>
+
+  <rect class="nb" x="456" y="64" width="184" height="52" rx="8"/>
+  <text class="tt" x="548" y="83" text-anchor="middle" dominant-baseline="central">访问业务接口</text>
+  <text class="ts" x="548" y="102" text-anchor="middle" dominant-baseline="central">Authorization: Bearer access</text>
+
+  <line class="arr" x1="132" y1="118" x2="132" y2="142"/>
+  <line class="arr" x1="340" y1="118" x2="340" y2="142"/>
+  <line class="arr" x1="548" y1="118" x2="548" y2="142"/>
+
+  <rect class="bn" x="40" y="144" width="392" height="52" rx="8"/>
+  <text class="bt" x="236" y="163" text-anchor="middle" dominant-baseline="central">AuthController（6 个接口在白名单）</text>
+  <text class="bs" x="236" y="182" text-anchor="middle" dominant-baseline="central">POST /api/v1/auth/**：发码、注册、登录、续期、登出、改密</text>
+
+  <rect class="bn" x="456" y="144" width="184" height="52" rx="8"/>
+  <text class="bt" x="548" y="163" text-anchor="middle" dominant-baseline="central">SecurityFilterChain</text>
+  <text class="bs" x="548" y="182" text-anchor="middle" dominant-baseline="central">逐请求 JWT 验签 · 无状态</text>
+
+  <line class="arr" x1="236" y1="198" x2="236" y2="222"/>
+  <line class="arr" x1="548" y1="198" x2="548" y2="222"/>
+
+  <rect class="bn" x="40" y="224" width="392" height="62" rx="8"/>
+  <text class="bt" x="236" y="246" text-anchor="middle" dominant-baseline="central">AuthService · 认证用例编排</text>
+  <text class="bs" x="236" y="267" text-anchor="middle" dominant-baseline="central">发码 · 注册 · 登录 · 续期 · 登出 · 改密 · me</text>
+
+  <rect class="bn" x="456" y="224" width="184" height="62" rx="8"/>
+  <text class="bt" x="548" y="246" text-anchor="middle" dominant-baseline="central">业务 Controller</text>
+  <text class="bs" x="548" y="267" text-anchor="middle" dominant-baseline="central">注入 Jwt → 取 uid claim</text>
+
+  <line class="ln" x1="109" y1="286" x2="109" y2="302"/>
+  <line class="ln" x1="109" y1="302" x2="571" y2="302"/>
+  <line class="arr" x1="109" y1="302" x2="109" y2="317"/>
+  <line class="arr" x1="263" y1="302" x2="263" y2="317"/>
+  <line class="arr" x1="417" y1="302" x2="417" y2="317"/>
+  <line class="arr" x1="571" y1="302" x2="571" y2="317"/>
+
+  <rect class="bn" x="40" y="318" width="138" height="88" rx="8"/>
+  <text class="bt12" x="109" y="338" text-anchor="middle" dominant-baseline="central">VerificationService</text>
+  <text class="ds" x="109" y="357" text-anchor="middle" dominant-baseline="central">生成 / 校验验证码</text>
+  <text class="ds" x="109" y="374" text-anchor="middle" dominant-baseline="central">日限预检 → SETNX</text>
+  <text class="ds" x="109" y="391" text-anchor="middle" dominant-baseline="central">verify 返回状态枚举</text>
+
+  <rect class="bn" x="194" y="318" width="138" height="88" rx="8"/>
+  <text class="bt12" x="263" y="338" text-anchor="middle" dominant-baseline="central">LoginAttemptStore</text>
+  <text class="dm" x="263" y="357" text-anchor="middle" dominant-baseline="central">auth:login:pwd:…</text>
+  <text class="ds" x="263" y="374" text-anchor="middle" dominant-baseline="central">Lua 占坑 5 次 / 15m</text>
+  <text class="ds" x="263" y="391" text-anchor="middle" dominant-baseline="central">占坑后验密，成功清零</text>
+
+  <rect class="bn" x="348" y="318" width="138" height="88" rx="8"/>
+  <text class="bt11" x="417" y="338" text-anchor="middle" dominant-baseline="central">RedisRefreshTokenStore</text>
+  <text class="dm" x="417" y="357" text-anchor="middle" dominant-baseline="central">auth:rt:{uid}:{jti}</text>
+  <text class="ds" x="417" y="374" text-anchor="middle" dominant-baseline="central">存 / 验 / 删 refresh</text>
+  <text class="ds" x="417" y="391" text-anchor="middle" dominant-baseline="central">revokeAll 撤销全部</text>
+
+  <rect class="bn" x="502" y="318" width="138" height="88" rx="8"/>
+  <text class="bt13" x="571" y="338" text-anchor="middle" dominant-baseline="central">JwtService</text>
+  <text class="ds" x="571" y="357" text-anchor="middle" dominant-baseline="central">RS256 签发与解码</text>
+  <text class="ds" x="571" y="374" text-anchor="middle" dominant-baseline="central">claims：uid / type / jti</text>
+  <text class="ds" x="571" y="391" text-anchor="middle" dominant-baseline="central">access 15m · refresh 7d</text>
+
+  <line class="arr" x1="109" y1="406" x2="109" y2="435"/>
+  <line class="arr" x1="263" y1="406" x2="263" y2="435"/>
+  <polyline class="arr" points="417,406 417,420 330,420 330,435"/>
+  <line class="arr" x1="571" y1="406" x2="571" y2="435"/>
+
+  <rect class="nb" x="40" y="436" width="300" height="146" rx="8"/>
+  <text class="tt" x="190" y="458" text-anchor="middle" dominant-baseline="central">Redis</text>
+  <text class="ts" x="190" y="476" text-anchor="middle" dominant-baseline="central">验证码 / 发码限流 / 登录限流 / 刷新令牌</text>
+  <text class="mn" x="56" y="494" dominant-baseline="central">auth:code:{scene}:{id}</text>
+  <text class="mn" x="56" y="510" dominant-baseline="central">auth:code:last:{scene}:{id}</text>
+  <text class="mn" x="56" y="526" dominant-baseline="central">auth:code:count:{scene}:{id}:{yyyyMMdd}</text>
+  <text class="mn" x="56" y="542" dominant-baseline="central">auth:login:pwd:{TYPE}:{id}</text>
+  <text class="mn" x="56" y="558" dominant-baseline="central">auth:rt:{uid}:{jti}</text>
+
+  <rect class="nb" x="352" y="436" width="136" height="146" rx="8"/>
+  <text class="tt" x="420" y="458" text-anchor="middle" dominant-baseline="central">MySQL · users</text>
+  <text class="ts" x="420" y="476" text-anchor="middle" dominant-baseline="central">账号唯一 · 密码哈希</text>
+  <text class="mn" x="368" y="494" dominant-baseline="central">uk_users_phone</text>
+  <text class="mn" x="368" y="510" dominant-baseline="central">uk_users_email</text>
+  <text class="mn" x="368" y="526" dominant-baseline="central">password_hash</text>
+  <text class="mn" x="368" y="542" dominant-baseline="central">BCrypt cost=12</text>
+
+  <rect class="nb" x="500" y="436" width="140" height="146" rx="8"/>
+  <text class="tt" x="570" y="458" text-anchor="middle" dominant-baseline="central">RSA 密钥对</text>
+  <text class="ts" x="570" y="476" text-anchor="middle" dominant-baseline="central">classpath:keys</text>
+  <text class="nl" x="514" y="494" dominant-baseline="central">private.pem 签名</text>
+  <text class="nl" x="514" y="510" dominant-baseline="central">public.pem 验签</text>
+  <text class="nl" x="514" y="526" dominant-baseline="central">RS256 · kid 固定</text>
+  <text class="nl" x="514" y="542" dominant-baseline="central">15m / 7d</text>
+</svg>

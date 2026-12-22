@@ -74,7 +74,7 @@ public class RedisVerificationCodeStore {
         return new VerificationCheckResult(VerificationCodeStatus.MISMATCH, updatedAttempts, maxAttempts);
     }
 
-    /*** 发送间隔限制：同一标识在指定间隔内只能发送一次 */
+    /** 发送间隔限制 60s：同一标识在指定间隔内只能发送一次 */
     public void enforceSendInterval(VerificationScene scene, String identifier) {
         Duration interval = properties.getVerification().getSendInterval();
         if (interval.isZero() || interval.isNegative()) {
@@ -87,17 +87,26 @@ public class RedisVerificationCodeStore {
         }
     }
 
-    /**每日发送次数限制：超过上限则抛出限额异常 */
-    public void enforceDailyLimit(VerificationScene scene, String identifier) {
+
+    /** 日限预检：只读，不扣额度；超限直接拒 */
+    public void checkDailyLimit(VerificationScene scene, String identifier) {
         int limit = properties.getVerification().getDailyLimit();
-        if (limit <= 0) { return; }
-        String date = DAY_FORMAT.format(LocalDate.now());
-        String key = "auth:code:count:" + scene.name() + ":" + identifier + ":" + date;
+        if (limit <= 0) return;
+        String key = "auth:code:count:" + scene.name() + ":" + identifier + ":" + DAY_FORMAT.format(LocalDate.now());
+        String val = redisTemplate.opsForValue().get(key);
+        if (val != null && Long.parseLong(val) >= limit) {
+            throw new RuntimeException("超过每日上限");
+        }
+    }
+
+    /** 真正发送前扣一次日额度 */
+    public void incrementDailyCount(VerificationScene scene, String identifier) {
+        if (properties.getVerification().getDailyLimit() <= 0) return;
+        String key = "auth:code:count:" + scene.name() + ":" + identifier + ":" + DAY_FORMAT.format(LocalDate.now());
         Long count = redisTemplate.opsForValue().increment(key);
         if (count != null && count == 1L) {
             redisTemplate.expire(key, Duration.ofDays(1));
         }
-        if (count != null && count > limit) throw new RuntimeException("超过每日上限");
     }
 
     /** 解析整数字符串，失败返回默认值。*/

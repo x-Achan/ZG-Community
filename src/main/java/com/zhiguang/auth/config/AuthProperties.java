@@ -44,5 +44,7 @@ public class AuthProperties {
     public static class Password {
         private int bcryptStrength = 12; //BCrypt 加密强度
         private int minLength = 8; //密码最小长度
+        private int maxFailures = 5; // 密码最大尝试次数
+        private Duration failureWindow = Duration.ofMinutes(15); // 失败窗口
     }
 }

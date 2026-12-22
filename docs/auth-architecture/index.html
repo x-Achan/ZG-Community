@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知光 · 认证模块架构图</title>
+<style>
+  :root{
+    --bg:#f5f7fa;--card:#ffffff;--fg:#1f2328;--muted:#667085;--border:#d8dee4;
+    --accent:#1d4ed8;--accent-soft:#eef4ff;--code-bg:#f0f2f5;--amber:#8a5a00;--amber-bg:#fff8e6;--amber-bd:#ecd192;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--muted:#8b949e;--border:#30363d;
+      --accent:#79a8ff;--accent-soft:#14233c;--code-bg:#1f2630;--amber:#ffd68a;--amber-bg:#2c2311;--amber-bd:#6b5322}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+  main{max-width:980px;margin:0 auto;padding:48px 24px 80px}
+  .eyebrow{margin:0 0 10px;font:600 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+  h1{margin:0;font-size:30px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+  .lede{margin:14px 0 0;max-width:800px;color:var(--muted);font-size:15px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+  nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+  nav a{display:inline-block;padding:5px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;color:var(--fg);background:var(--card)}
+  nav a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+  section{margin-top:56px}
+  .sec-head{display:flex;align-items:baseline;gap:12px}
+  .sec-head .num{font:600 14px/1 var(--mono);color:var(--accent)}
+  .sec-head h2{margin:0;font-size:21px;font-weight:600;letter-spacing:-.005em}
+  .sec-head .tag{margin-left:auto;font-size:12px;color:var(--muted)}
+  .lead{margin:10px 0 0;color:var(--muted);font-size:14.5px;max-width:880px}
+  figure{margin:18px 0 0;padding:0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--card)}
+  figure img{display:block;width:100%;height:auto}
+  .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:14px}
+  .note{padding:14px 18px 15px;background:var(--card);border:1px solid var(--border);border-radius:12px}
+  .note h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--fg)}
+  .note p{margin:0;font-size:13.5px;line-height:1.65;color:var(--muted)}
+  .table-wrap{margin-top:18px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+  tr:last-child td{border-bottom:0}
+  th{font-size:12px;font-weight:600;color:var(--muted);background:var(--code-bg);white-space:nowrap}
+  td:first-child{font-weight:500;color:var(--fg)}
+  td:last-child{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+  .callout{margin-top:16px;padding:14px 18px 15px;border:1px solid var(--amber-bd);border-left:3px solid var(--amber);border-radius:10px;background:var(--amber-bg)}
+  .callout h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--amber)}
+  .callout ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.65;color:var(--amber)}
+  .callout li+li{margin-top:3px}
+  .ok{margin-top:16px;padding:12px 18px;border:1px solid var(--border);border-radius:10px;background:var(--card);font-size:13.5px;color:var(--muted)}
+  .ok strong{color:var(--fg);font-weight:600}
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+  @media print{
+    body{background:#fff;color:#111}
+    main{max-width:none;padding:0}
+    nav{display:none}
+    section{break-inside:avoid;margin-top:32px}
+    figure,.note,.table-wrap,.callout{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Zhiguang / auth module</p>
+    <h1>认证模块架构图</h1>
+    <p class="lede">
+      从用户场景出发：注册 / 登录 / 改密、续期 / 登出、带 access 访问受保护接口。
+      核心链路是「验证码与发码限流 → 双令牌签发 → 无状态验签 → 白名单轮换 / 撤销」，
+      外加密码登录前的 Lua 原子占坑。图中类名、方法名、Redis key 与当前工作区代码一致；
+      实测数字全部来自 2026-12-22 版 <a href="../test-results/auth-test-report.md">auth 认证模块测试报告</a> 的 A / B / C 三组 Service 层对照测试（5/5 通过）。
+    </p>
+    <nav>
+      <a href="#overview">01 全链路总览</a>
+      <a href="#send-code">02 发码链路</a>
+      <a href="#register-login">03 注册与登录</a>
+      <a href="#token">04 令牌生命周期</a>
+      <a href="#evidence">设计点与数据</a>
+      <a href="#gaps">已知缺口</a>
+    </nav>
+  </header>
+
+  <section id="overview">
+    <div class="sec-head">
+      <span class="num">01</span>
+      <h2>全链路总览</h2>
+      <span class="tag">三个用户场景 → 一套令牌体系</span>
+    </div>
+    <p class="lead">
+      认证接口走 <code>AuthController</code>（6 个接口在 <code>permitAll</code> 白名单）→ <code>AuthService</code> 编排；
+      内部依赖 <code>VerificationService</code>、<code>LoginAttemptStore</code>、<code>JwtService</code>、<code>RedisRefreshTokenStore</code> 与 <code>UserService</code>。
+      业务接口走 <code>SecurityFilterChain</code>：逐请求用公钥验签，通过后 Controller 从 Jwt 里取 <code>uid</code>。
+      存储只有 Redis（验证码 / 发码限流 / 登录限流 / refresh 白名单）、MySQL <code>users</code> 与一对 RSA 密钥。
+    </p>
+    <figure><img src="01-overview.svg" alt="认证模块全链路总览：三条用户场景、AuthController 与 SecurityFilterChain、AuthService、VerificationService / LoginAttemptStore / RedisRefreshTokenStore / JwtService 四个组件，以及 Redis、MySQL users 与 RSA 密钥对"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>两种凭证，两种语义</h3>
+        <p><code>access</code> 是 RS256 无状态 JWT（15 分钟），业务接口只验签不查库；<code>refresh</code> 是 7 天 JWT，且 <code>jti</code> 必须存在于 Redis 白名单 <code>auth:rt:{uid}:{jti}</code> 才算有效。</p>
+      </div>
+      <div class="note">
+        <h3>为什么 access 要短、refresh 要白名单</h3>
+        <p>短 access 把「无法主动撤销」的暴露窗口限制在 15 分钟；refresh 放 Redis 白名单才能做轮换、登出、改密全端下线。两者配合，兼顾吞吐与可控性。</p>
+      </div>
+      <div class="note">
+        <h3>密码登录也有一道闸</h3>
+        <p><code>LoginAttemptStore</code> 用一段 Lua 做「占坑」：15 分钟窗口最多放行 5 次密码尝试，<strong>先占坑再执行 BCrypt</strong>，登录成功 <code>clear</code> 清零。被拒请求不再消耗 BCrypt 的 ≈220ms CPU。</p>
+      </div>
+      <div class="note">
+        <h3>模块边界</h3>
+        <p>验证码及其限流在 <code>VerificationService</code> / <code>RedisVerificationCodeStore</code>；密码登录限流在 <code>LoginAttemptStore</code>；签发与解码在 <code>JwtService</code>；白名单在 <code>RedisRefreshTokenStore</code>；账号与密码哈希在 <code>UserService</code> / MySQL。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="send-code">
+    <div class="sec-head">
+      <span class="num">02</span>
+      <h2>发码链路 · send-code</h2>
+      <span class="tag">对照测试 C 场景</span>
+    </div>
+    <p class="lead">
+      六步：参数与格式校验 → 账号存在性检查 → 日限只读预检 → 冷却 <code>SET NX EX</code> 闸门 → 扣日额度并存码投递 → 返回。
+      三个关键点：只读预检只管「早拒绝、零副作用」；并发不变量靠 SETNX 闸门；被拒请求不占冷却、不扣额度、不写码。
+    </p>
+    <figure><img src="02-send-code.svg" alt="发码链路六步流程与设计点：格式校验、账号存在性、日限只读预检、SET NX EX 冷却闸门、扣额度与存码投递、返回 SendCodeResponse"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>顺序：预检 → 闸门 → 扣额度 → 存码</h3>
+        <p>第 11 次发码（C1）：改后计数保持 10、不占 60s 冷却、sender 调用 0 次，立刻再点仍报「超过每日上限」；旧顺序会白占冷却并误报「发送太频繁」，计数被加到 11。</p>
+      </div>
+      <div class="note">
+        <h3>并发不变量靠闸门，不靠预检</h3>
+        <p>C2：count=9 时 50 并发只成功 1 个、计数 10、验证码 key TTL≈300s；count=10 时 50/50 看到「超过每日上限」且零副作用（旧顺序 1 个真实原因 + 49 个「太频繁」、计数 11）。</p>
+      </div>
+      <div class="note">
+        <h3>还没收敛的地方</h3>
+        <p><code>incrementDailyCount</code> 是 INCR + EXPIRE 两步、<code>saveCode</code> 是 4 条命令，都非原子；sender 失败不回滚冷却 / 额度 / 计数（明确不做补偿）；日限只按 scene 隔离，缺 IP 与全局维度。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="register-login">
+    <div class="sec-head">
+      <span class="num">03</span>
+      <h2>注册 / 登录 · 验证码校验与双令牌签发</h2>
+      <span class="tag">注册即登录 · 密码与验证码二选一</span>
+    </div>
+    <p class="lead">
+      注册是「格式与条款 → 查重预检 → verify 验证码 → BCrypt（可选密码）→ <code>createUser</code>」，唯一键冲突捕获 <code>DuplicateKeyException</code> 转业务提示，建号成功直接签发双令牌；
+      登录是「查用户 → 密码 <code>tryAcquire</code> 占坑 → <code>BCrypt.matches</code> → 成功 <code>clear</code>，或验证码 <code>verify(LOGIN)</code> → 签发」。
+      两者共用 <code>issueTokenPair</code>：RS256 签发、claims 带 <code>uid / token_type / jti</code>，再把 refresh 的 jti 写入白名单。
+    </p>
+    <figure><img src="03-register-login.svg" alt="注册四步、登录三步（密码分支先占坑再验密），以及 issueTokenPair 的 claims、签名与白名单写入；右侧是验证码 verify 的判定流程与已知缺口"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>令牌里装了什么</h3>
+        <p><code>iss=zhiguang</code>、<code>sub=userId</code>、<code>uid</code>、<code>nickname</code>、<code>jti</code>、<code>token_type</code>（access / refresh）。keyId 固定 <code>zhiguang-key</code>，为以后密钥轮换留了口子。</p>
+      </div>
+      <div class="note">
+        <h3>密码与验证码的策略</h3>
+        <p>BCrypt strength 12；密码最少 8 位且必须同时有字母和数字。密码登录 15 分钟最多 5 次，Lua 先占坑再验密，成功清零；验证码 6 位 <code>SecureRandom</code> 数字，TTL 5 分钟，最多 5 次尝试，成功后删除 key（一次性）。</p>
+      </div>
+      <div class="note">
+        <h3>登录限流实测（A 场景）</h3>
+        <p>串行 20 次错密 BCrypt 只跑 5 次，第 6 次起 2.5ms 直接拒（改前 221.6ms/次）；50 并发错密进入 BCrypt 5/50（反例 GET→INCR 放行 50/50）；错 4 次后成功登录清零，重新计数。</p>
+      </div>
+      <div class="note">
+        <h3>注册并发兜底（B 场景）</h3>
+        <p>50 并发注册同一账号：改前 49 个裸抛 <code>DuplicateKeyException</code>，改后 49 个「用户已经注册过了」，users 仍只有 1 行、refresh token 1 个。如实口径：auth 未接 <code>BusinessException</code>，HTTP 层仍是 500。</p>
+      </div>
+      <div class="note">
+        <h3>verify 返回结构化结果</h3>
+        <p><code>VerificationCheckResult{status, attempts, maxAttempts}</code>，枚举含 SUCCESS / NOT_FOUND / EXPIRED / MISMATCH / TOO_MANY_ATTEMPTS；当前 store 过期即查不到，实际只产出 NOT_FOUND。判定仍是 HGETALL → 判断 → HSET/DEL 三步非原子（P1）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="token">
+    <div class="sec-head">
+      <span class="num">04</span>
+      <h2>令牌生命周期 · 鉴权 / 轮换 / 登出 / 改密</h2>
+      <span class="tag">无状态 access + 有状态 refresh</span>
+    </div>
+    <p class="lead">
+      业务请求：<code>SecurityFilterChain</code> 无状态放行 → <code>JwtDecoder</code> 公钥验签 → Controller 从 Jwt 取 uid。
+      续期：解码 refresh → 校验 <code>token_type</code> 与白名单 → 撤销旧 jti → 签发新对并存新 jti（一次一换）。
+      登出只撤销单个 refresh；重置密码则更新 BCrypt 哈希后 <code>revokeAll</code> 撤销该用户所有设备的 refresh。
+    </p>
+    <figure><img src="04-token-lifecycle.svg" alt="令牌生命周期：业务请求的 SecurityFilterChain 验签链、refresh 轮换三步、logout 与重置密码的撤销流程"></figure>
+    <div class="notes">
+      <div class="note">
+        <h3>白名单怎么用</h3>
+        <p><code>storeToken</code> 写 <code>auth:rt:{userId}:{tokenId} = "1"</code> 并带 TTL；<code>isTokenValid</code> 只认值为 1 的 key；<code>revokeToken</code> 删单个 jti；<code>revokeAll</code> 按前缀删该用户全部。</p>
+      </div>
+      <div class="note">
+        <h3>改密为什么要 revokeAll</h3>
+        <p>只改密码不改令牌，攻击者手里的旧 refresh 还能续出新 access。改密成功后 <code>revokeAll</code> 让所有设备在 refresh 过期前都无法续期；已经签出的 access 最多再活 15 分钟。</p>
+      </div>
+      <div class="note">
+        <h3>鉴权链的已知漏洞</h3>
+        <p>资源服务器只验签名与 <code>exp</code>，没有校验 <code>token_type=access</code>，所以 7 天有效的 refresh JWT 也能作为 Bearer 访问业务接口（P1）；<code>JwtDecoder</code> 也未显式校验 issuer。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="evidence">
+    <div class="sec-head">
+      <span class="num">05</span>
+      <h2>设计点 ↔ 现状 / 实测 ↔ 代码位置</h2>
+      <span class="tag">2026-12-22 对照测试 A / B / C</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>设计点</th><th>现状 / 实测</th><th>代码位置</th></tr></thead>
+        <tbody>
+          <tr><td>RS256 双令牌</td><td>access 15m 无状态；refresh 7d + Redis 白名单；claims 含 uid / token_type / jti</td><td>JwtService.issueTokenPair</td></tr>
+          <tr><td>刷新令牌轮换</td><td>每次 refresh 撤销旧 jti、发新对；旧 refresh 重放被白名单拒</td><td>AuthService.refresh</td></tr>
+          <tr><td>密码登录限流</td><td>15min / 5 次固定窗口；Lua 原子占坑；20 次错密 BCrypt 20→5（第 6 次 2.5ms）；50 并发进入 BCrypt 5/50；成功清零</td><td>LoginAttemptStore.tryAcquire</td></tr>
+          <tr><td>注册唯一键兜底</td><td>预检查保留但不依赖；DuplicateKeyException → “用户已经注册过了”；50 并发 49 个业务提示、users=1</td><td>AuthService.register</td></tr>
+          <tr><td>发码顺序</td><td>日限只读预检 → SET NX 闸门 → INCR 扣额度 → 存码；第 11 次被拒零副作用（计数 10 / 无冷却 / sender 0）</td><td>VerificationService.sendCode</td></tr>
+          <tr><td>冷却限流（L1）</td><td>SET NX EX 单命令；count=9 时 50 并发仅 1 成功；count=10 时 50/50 报日限、计数不超</td><td>RedisVerificationCodeStore.enforceSendInterval</td></tr>
+          <tr><td>每日限额（L2）</td><td>默认 10 次 / 日；key 带日期 + scene；limit ≤ 0 关闭</td><td>checkDailyLimit / incrementDailyCount</td></tr>
+          <tr><td>验证码 Hash + 尝试上限</td><td>code / attempts / maxAttempts；TTL 5min；成功即删；返回 VerificationCheckResult</td><td>saveCode / verify</td></tr>
+          <tr><td>密码策略</td><td>BCrypt strength 12；min 8 且字母 + 数字；改密 revokeAll</td><td>AuthConfiguration / validatePassword</td></tr>
+          <tr><td>鉴权白名单</td><td>6 个 auth 接口 + feed / 详情 / qa permitAll，其余 authenticated</td><td>SecurityConfig.securityFilterChain</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="gaps">
+    <div class="sec-head">
+      <span class="num">06</span>
+      <h2>已知缺口（对当前工作区的走查）</h2>
+      <span class="tag">如实标注，不藏</span>
+    </div>
+    <div class="ok">
+      <strong>当前工作区已落地的三处修复（均已由 2026-12-22 报告验证，5/5 通过）：</strong>① 密码登录限流 <code>LoginAttemptStore</code>（Lua 先占坑再 BCrypt，成功清零）；② 发码顺序改为「日限只读预检 → SETNX 闸门 → INCR 扣额度 → 存码」；③ 注册唯一键冲突捕获 <code>DuplicateKeyException</code> 转业务提示。报告为 Service 层直调（<code>*Bench</code>，不随 <code>mvn test</code> 执行），旧的 send-code JMeter 基线已整份删除；下面只列仍未修复的项。
+    </div>
+    <div class="callout">
+      <h3>面试时主动说明的七条</h3>
+      <ul>
+        <li><strong>P1 verify 三步非原子：</strong>虽然返回结构化的 <code>VerificationCheckResult</code>，判定仍是 HGETALL → 内存判断 → HSET / DEL：并发错码可绕过 <code>maxAttempts</code>、同码可同时多个 SUCCESS；成功 DEL 后另一个请求的 HSET 还可能重建出无 TTL 的残 key。</li>
+        <li><strong>P1 资源服务器不校验 token_type：</strong>只验签名 / 过期，refresh JWT 也能当 Bearer 访问业务接口（7 天窗口）；同时未显式校验 issuer，<code>JwtException</code> 也会落到 500。</li>
+        <li><strong>P2 refresh「校验 + 撤销 + 存新」非原子：</strong>两个并发刷新可同时通过白名单检查、各自换出一对令牌；与 logout 交错时还可能把已撤销的会话写回（会话复活）。</li>
+        <li><strong>P2 限流的边界与错误语义：</strong>登录限流维度只有账号（缺 IP / 全局），5 次用完后正确密码也要等窗口或改走验证码登录（预期内）；发码的存在性查询仍先于限流，可无限速枚举；日限按 scene 隔离（3 个 scene = 3 倍额度）。auth 全部仍抛 <code>RuntimeException</code>，由全局处理器归为 500（限流不是 429，且吞掉 message，<code>ErrorCode</code> / <code>BusinessException</code> 已有但 auth 未接入）。另外注册时密码 <code>trim()</code> 后哈希、登录却用原串 <code>matches</code>，带首尾空格的密码会登录失败。</li>
+        <li><strong>P2 存储原子性：</strong>日限 <code>INCR</code> + <code>EXPIRE</code> 分两步；<code>saveCode</code> 是 3 次 HSET + 1 次 EXPIRE；发码 sender 失败不补偿（冷却已占、额度已扣、码已留 Redis，明确不做，接真实网关时再补）。</li>
+        <li><strong>P3 存储与密钥细节：</strong><code>maxAttempts</code> 是配置却写入每个 key；<code>LocalDate.now()</code> 依赖 JVM 时区；手机号 / 邮箱明文进 key、验证码明文进 Redis；<code>revokeAll</code> 用 <code>KEYS</code> 全库扫描；开发私钥 <code>src/main/resources/keys/private.pem</code> 已提交进 git。</li>
+        <li><strong>覆盖缺口：</strong>目前只有三组 Service 层对照测试（A 登录限流 / B 注册兜底 / C 发码顺序，5 用例）；register / login / refresh / logout / reset / me 没有 HTTP 层与 JUnit 回归用例，verify 并发、令牌轮换等未修问题也未测。</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    知光项目 · 认证模块架构图 · 2026-12-22 更新（含 LoginAttemptStore、发码顺序、注册唯一键兜底三处修复）<br>
+    每张图都是独立 SVG（<code>01-overview.svg</code> ～ <code>04-token-lifecycle.svg</code>），可直接插入 README、飞书文档或 PPT；
+    对照测试报告：<a href="../test-results/auth-test-report.md">auth-test-report.md</a>（2026-12-22 版，A / B / C 三场景 5 用例）；计数模块同款：<a href="../counter-architecture/index.html">counter-architecture</a>。
+  </footer>
+</main>
+</body>
+</html>
